@@ -543,3 +543,19 @@ func restartExpectedSnapshot() domain.Snapshot {
 		NextID: 8,
 	}
 }
+
+// TestRejectInvalidStoredSnapshotsWithoutMutation describes: Reject invalid stored snapshots without mutation
+//
+// Read and Update reject malformed snapshot structure or inconsistent identifiers and preserve the original file.
+func TestRejectInvalidStoredSnapshotsWithoutMutation(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestRejectInvalidSnapshotUpdatesWithoutMutation describes: Reject invalid snapshot updates without mutation
+//
+// Updates that violate snapshot identifier invariants fail and leave the prior file unchanged.
+func TestRejectInvalidSnapshotUpdatesWithoutMutation(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
