@@ -9,9 +9,16 @@ Senior to Developer for compile surface, Test Agent RED, Senior review, Develope
 ## Scenario
 `TestCreateAndListTasksWithPagination`: use a real temporary Store and Task Service, real httptest HTTP server. POST multiple tasks with preserved whitespace/empty text and both completion states, including omitted completed=false; assert status, content type, full returned fields and ID/UTC timestamps. GET default, completion true/false/null and combined createdFrom/createdTo filter, pagination with total count and has_next, exclusion of a preexisting soft-deleted record, and response ordering. Verify same data after reopening Store/new handler. Choose deterministic timestamps through a preloaded valid snapshot when testing boundaries. No fake product capability.
 
-## State and next action
-Senior generated placeholder with verified TestGen v0.1.0; it is not RED. Developer added `internal/api/handler.go` with compile-ready `api.New(*task.Service) http.Handler`; it returns a temporary explicit 501 response and contains no REST behavior. No tests were changed.
+## Prior state and compile evidence
+Senior generated a placeholder with verified TestGen v0.1.0; it was not RED. Developer added `internal/api/handler.go` with compile-ready `api.New(*task.Service) http.Handler`; it returns a temporary explicit 501 response and contains no REST behavior. At that point no tests had changed.
 
 Compile command: `go test -run '^$' ./...`. Exit 0; `internal/api` and all existing packages compiled, with tests not run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
 
-Next: Test Agent adds assertions and reports actual behavioral RED, then Senior verifies; Developer implements minimal approved behavior without altering tests, and Test Agent independently reruns focused and race suite. CLI wiring and OpenAPI are separate cycles.
+## Test Agent RED evidence
+Test Agent implemented `TestCreateAndListTasksWithPagination` in `internal/api/handler_test.go`. It uses a real temporary Store and HTTP server, preloads deterministic boundary timestamps plus a soft-deleted task, posts whitespace/empty/default-completion cases, and specifies assertions for response fields/timestamps, default and optional filters (including `completed=null`), inclusive date filtering, pagination/count/has-next/order, and persistence across Store reopen/new handler.
+
+Focused command: `go test -count=1 -run '^TestCreateAndListTasksWithPagination$' -v ./internal/api`. Exit 1; the test was discovered and compiled, then the first POST returned 501 instead of the contract's 201. This is a behavioral failure from the temporary handler, not a compile or placeholder failure.
+
+The test stops at that first status assertion, so response-field checks for created tasks and all subsequent GET filter, pagination, deleted-record exclusion and reopen assertions were not reached in this RED run. No product files were changed.
+
+Senior independently reviews this RED before minimum REST create/list implementation. Preserve the test; Test Agent independently reruns focused and race suite after GREEN. CLI wiring and OpenAPI are separate cycles.
