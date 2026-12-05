@@ -822,3 +822,11 @@ func expectMCPErrorWithoutDetails(t *testing.T, ctx context.Context, session *mc
 		}
 	}
 }
+
+// TestIdleMCPSessionsExpireWhileActiveSessionsPersist describes: Idle MCP sessions expire while active sessions persist
+//
+// Idle streamable HTTP sessions expire after configured inactivity while periodic client requests keep another session active.
+func TestIdleMCPSessionsExpireWhileActiveSessionsPersist(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
