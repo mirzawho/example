@@ -1,12 +1,11 @@
 package storage
 
 import (
-	"errors"
+	"encoding/json"
+	"os"
 
 	"github.com/mirzawho/example/internal/domain"
 )
-
-var errReadNotImplemented = errors.New("storage read not implemented")
 
 // Store holds the path to a persisted snapshot.
 type Store struct {
@@ -18,8 +17,16 @@ func Open(path string) (*Store, error) {
 	return &Store{path: path}, nil
 }
 
-// Read is not implemented yet; it returns an explicit error until the read
-// behavior is developed in its own TDD cycle.
+// Read returns the snapshot currently stored at the store's path.
 func (s *Store) Read() (domain.Snapshot, error) {
-	return domain.Snapshot{}, errReadNotImplemented
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return domain.Snapshot{}, err
+	}
+
+	var snapshot domain.Snapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return domain.Snapshot{}, err
+	}
+	return snapshot, nil
 }
