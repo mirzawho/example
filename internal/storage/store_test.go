@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -483,6 +484,62 @@ func TestOpenReturnsErrorForMissingParent(t *testing.T) {
 //
 // A fresh process can open and read the state committed before the previous process exited.
 func TestSnapshotSurvivesProcessRestart(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const modeEnv = "EXAMPLE_STORAGE_RESTART_MODE"
+	const pathEnv = "EXAMPLE_STORAGE_RESTART_PATH"
+	if mode := os.Getenv(modeEnv); mode != "" {
+		path := os.Getenv(pathEnv)
+		store, err := storage.Open(path)
+		if err != nil {
+			t.Fatalf("open snapshot in %s helper: %v", mode, err)
+		}
+		switch mode {
+		case "write":
+			want := restartExpectedSnapshot()
+			if err := store.Update(func(snapshot *domain.Snapshot) error {
+				*snapshot = want
+				return nil
+			}); err != nil {
+				t.Fatalf("update snapshot in write helper: %v", err)
+			}
+		case "read":
+			got, err := store.Read()
+			if err != nil {
+				t.Fatalf("read snapshot in fresh process: %v", err)
+			}
+			assertSnapshotEqual(t, "snapshot after process restart", got, restartExpectedSnapshot())
+		default:
+			t.Fatalf("unknown restart helper mode %q", mode)
+		}
+		return
+	}
+
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	runHelper := func(mode string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotSurvivesProcessRestart$")
+		cmd.Env = append(os.Environ(), modeEnv+"="+mode, pathEnv+"="+path)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s helper process failed: %v\n%s", mode, err, output)
+		}
+	}
+
+	runHelper("write")
+	runHelper("read")
+}
+
+func restartExpectedSnapshot() domain.Snapshot {
+	completedAt := time.Date(2026, 12, 5, 11, 0, 0, 0, time.UTC)
+	return domain.Snapshot{
+		Tasks: []domain.Task{{
+			ID:          7,
+			Text:        "survive restart",
+			Completed:   true,
+			CreatedAt:   time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC),
+			CompletedAt: &completedAt,
+			Deleted:     false,
+			DeletedAt:   nil,
+		}},
+		NextID: 8,
+	}
 }
