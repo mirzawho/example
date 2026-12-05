@@ -32,6 +32,11 @@ Senior independently reviewed the test at `b80c21d` and ran `go test -race -coun
 
 Limits: a small loopback port reserve/release race remains; restart is normal sequential process termination, not a power-loss test. Concurrent tests use one process/shared Store, not simultaneous writers in multiple processes. The tests sample errors rather than exhaustively testing every failure mode; command subprocesses are stopped by the test and race diagnostics are checked on stderr.
 
+## Independent review corrections
+Review identified that the MCP edit overwrote the REST-edited value before the test proved MCP could observe it, and that cleanup did not fail when a child had already exited unexpectedly. Senior authorized Test Agent to correct the test in `0b3a5ee`: an official `list_tasks` call now checks the same ID, REST-edited text, incomplete status and nil CompletedAt before the later MCP edit; child cleanup reports an unexpected prior exit with status and stderr, while planned termination remains distinguishable and repeat cleanup is safe. `TestChildProcessReportsUnexpectedExit` exercises the diagnostic with a child exiting status 23 and a stderr marker.
+
+Senior independently ran `go test -race -count=1 -run '^(TestRESTAndMCPSharePersistedTaskLifecycle|TestRESTAndMCPConcurrentOperationsRemainConsistent|TestChildProcessReportsUnexpectedExit)$' -v ./internal/integration` and `go test -race -count=1 ./...` after that correction; both exited 0. No product code was changed. Independent reviewer recheck and PR/check workflow remain.
+
 ## Senior review correction and verification
 
 Added an MCP `list_tasks` tool call after the REST `PATCH` and before the next MCP `edit_task`. The test verifies that the same MCP-created task is visible with text `edited through REST`, `completed=false`, and `CompletedAt=nil` before MCP changes it again.
