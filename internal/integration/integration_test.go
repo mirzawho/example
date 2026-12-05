@@ -37,13 +37,17 @@ type taskListEnvelope struct {
 }
 
 type childProcess struct {
-	command *exec.Cmd
-	baseURL string
-	stdout  *lockedBuffer
-	stderr  *lockedBuffer
-	done    chan struct{}
-	err     error
-	stop    sync.Once
+	command  *exec.Cmd
+	baseURL  string
+	stdout   *lockedBuffer
+	stderr   *lockedBuffer
+	done     chan struct{}
+	err      error
+	stopMu   sync.Mutex
+	stopped  bool
+	checked  bool
+	stopErr  error
+	reported bool
 }
 
 type lockedBuffer struct {
@@ -119,6 +123,21 @@ func TestRESTAndMCPSharePersistedTaskLifecycle(t *testing.T) {
 	decodeResponse(t, response, &restEdited)
 	if restEdited.Data.Text != "edited through REST" || restEdited.Data.Completed || restEdited.Data.CompletedAt != nil {
 		t.Errorf("REST edit of MCP task = %#v, want edited incomplete task", restEdited.Data)
+	}
+	var observedRESTEdit taskListEnvelope
+	decodeToolResult(t, callTool(t, ctx, session, "list_tasks", map[string]any{"completed": false}), &observedRESTEdit)
+	var observed *domain.Task
+	for i := range observedRESTEdit.Data {
+		if observedRESTEdit.Data[i].ID == fourth.ID {
+			observed = &observedRESTEdit.Data[i]
+			break
+		}
+	}
+	if observed == nil {
+		t.Fatalf("MCP list did not expose task %d after REST edit", fourth.ID)
+	}
+	if observed.Text != "edited through REST" || observed.Completed || observed.CompletedAt != nil {
+		t.Errorf("MCP list observed REST-edited task as %#v, want text %q, incomplete, nil CompletedAt", *observed, "edited through REST")
 	}
 	var verifyMCP taskEnvelope
 	decodeToolResult(t, callTool(t, ctx, session, "edit_task", map[string]any{"id": fourth.ID, "text": "confirmed through MCP"}), &verifyMCP)
@@ -357,19 +376,95 @@ func startExecutable(t *testing.T, binary, dataPath string) *childProcess {
 
 func (p *childProcess) stopAndCheck(t *testing.T) {
 	t.Helper()
-	p.stop.Do(func() {
+	if err := p.stopAndReport(); err != nil {
+		p.stopMu.Lock()
+		report := !p.reported
+		p.reported = true
+		p.stopMu.Unlock()
+		if report {
+			t.Errorf("stop executable: %v", err)
+		}
+	}
+}
+
+func (p *childProcess) stopAndReport() error {
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	if p.checked {
+		return p.stopErr
+	}
+	if p.stopped {
+		<-p.done
+	} else {
 		select {
 		case <-p.done:
+			p.stopErr = fmt.Errorf("executable exited before test-initiated stop (exit: %v; stderr: %s)", p.err, p.stderr.String())
 		default:
-			if err := p.command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				t.Errorf("kill executable: %v", err)
+			p.stopped = true
+			if err := p.command.Process.Kill(); err != nil {
+				select {
+				case <-p.done:
+					p.stopErr = fmt.Errorf("executable exited before test Kill succeeded (exit: %v; kill: %v; stderr: %s)", p.err, err, p.stderr.String())
+				default:
+					p.stopErr = fmt.Errorf("kill executable: %w", err)
+					// Make a second best-effort kill so an unexpected signaling error
+					// does not leave the test child running after the test ends.
+					if retryErr := p.command.Process.Kill(); retryErr == nil {
+						<-p.done
+					}
+				}
+			} else {
+				<-p.done
 			}
-			<-p.done
 		}
-	})
-	if strings.Contains(p.stderr.String(), "DATA RACE") {
-		t.Errorf("child race detector reported DATA RACE:\n%s", p.stderr.String())
 	}
+	if p.stopErr == nil && strings.Contains(p.stderr.String(), "DATA RACE") {
+		p.stopErr = fmt.Errorf("child race detector reported DATA RACE: %s", p.stderr.String())
+	}
+	p.checked = true
+	return p.stopErr
+}
+
+func TestChildProcessReportsUnexpectedExit(t *testing.T) {
+	command := exec.Command(os.Args[0], "-test.run=^TestIntegrationExitFixture$")
+	command.Env = append(os.Environ(), "ISSUE8_INTEGRATION_EXIT_FIXTURE=1")
+	stdout, stderr := &lockedBuffer{}, &lockedBuffer{}
+	command.Stdout, command.Stderr = stdout, stderr
+	if err := command.Start(); err != nil {
+		t.Fatalf("start exit fixture: %v", err)
+	}
+	process := &childProcess{command: command, stdout: stdout, stderr: stderr, done: make(chan struct{})}
+	go func() {
+		process.err = command.Wait()
+		close(process.done)
+	}()
+	select {
+	case <-process.done:
+	case <-time.After(5 * time.Second):
+		_ = command.Process.Kill()
+		<-process.done
+		t.Fatalf("exit fixture did not finish in time; stdout: %s; stderr: %s", stdout.String(), stderr.String())
+	}
+
+	got := process.stopAndReport()
+	if got == nil {
+		t.Fatal("stopAndReport returned nil for child that exited before test stop")
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(process.err, &exitErr) || exitErr.ExitCode() != 23 {
+		t.Fatalf("fixture exit = %v, want exit status 23", process.err)
+	}
+	if !strings.Contains(got.Error(), "exit status 23") || !strings.Contains(got.Error(), "integration exit fixture") {
+		t.Errorf("unexpected-exit diagnostic = %v, want exit status and stderr", got)
+	}
+}
+
+func TestIntegrationExitFixture(t *testing.T) {
+	if os.Getenv("ISSUE8_INTEGRATION_EXIT_FIXTURE") != "1" {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "integration exit fixture")
+	os.Exit(23)
 }
 
 func connectMCP(t *testing.T, ctx context.Context, client *http.Client, baseURL string) *mcp.ClientSession {

@@ -31,3 +31,25 @@ Result: PASS. Both tests passed. The normal executable lifecycle and process res
 Senior independently reviewed the test at `b80c21d` and ran `go test -race -count=1 -run '^(TestRESTAndMCPSharePersistedTaskLifecycle|TestRESTAndMCPConcurrentOperationsRemainConsistent)$' -v ./internal/integration`: both passed. Senior then ran `go test -race -count=1 ./...`, `go vet ./...` and `go build -o /tmp/example-issue8-check ./cmd/example`: all exited 0. No implementation change or artificial RED was needed. Independent code review and coordinator PR/check workflow remain before Issue #8 closes; no push or merge by Senior.
 
 Limits: a small loopback port reserve/release race remains; restart is normal sequential process termination, not a power-loss test. Concurrent tests use one process/shared Store, not simultaneous writers in multiple processes. The tests sample errors rather than exhaustively testing every failure mode; command subprocesses are stopped by the test and race diagnostics are checked on stderr.
+
+## Senior review correction and verification
+
+Added an MCP `list_tasks` tool call after the REST `PATCH` and before the next MCP `edit_task`. The test verifies that the same MCP-created task is visible with text `edited through REST`, `completed=false`, and `CompletedAt=nil` before MCP changes it again.
+
+Hardened subprocess shutdown: if the executable is already finished before test-initiated `Kill`, the test reports its exit result and captured stderr. If `Kill` wins, the resulting child exit is treated as intentional; a race where the child exits before `Kill` succeeds is reported. Repeated cleanup after a successful test-initiated stop is idempotent and does not create a false failure. `TestChildProcessReportsUnexpectedExit` launches a helper child that writes a stderr marker and exits with status 23, then verifies that the unexpected-exit diagnostic includes both the exit status and stderr. The lifecycle test also explicitly stops and later reaches cleanup again, exercising repeated cleanup.
+
+Focused race command:
+
+```text
+go test -race ./internal/integration -run '^(TestRESTAndMCPSharePersistedTaskLifecycle|TestRESTAndMCPConcurrentOperationsRemainConsistent|TestChildProcessReportsUnexpectedExit)$' -count=1 -v
+```
+
+Result: PASS. Both executable integration tests passed; the helper-exit assertion also passed with status 23 and stderr evidence.
+
+Full race suite:
+
+```text
+go test -race -count=1 ./...
+```
+
+Result: PASS. `internal/api`, `internal/integration`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task` passed; `cmd/example` and `internal/domain` have no test files. No product files were changed.
