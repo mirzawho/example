@@ -647,3 +647,11 @@ func assertAPIErrorResponse(t *testing.T, response *http.Response, wantStatus in
 		}
 	}
 }
+
+// TestOpenAPIDocumentsRESTContract describes: OpenAPI documents REST contract
+//
+// The OpenAPI document describes the actual REST paths, request and response schemas, filters and error statuses.
+func TestOpenAPIDocumentsRESTContract(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
