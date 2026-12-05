@@ -19,3 +19,8 @@ Senior independently verifies this RED before Developer implements minimum behav
 
 ## Acceptance
 Discovered and failing for absent-file behavior before implementation, then focused test and existing storage tests pass independently. Other storage behavior remains separate cycles.
+
+## Senior RED review and Developer handoff
+Senior independently ran `go test -count=1 -run '^TestOpenCreatesMissingSnapshot$' -v ./internal/storage` at test commit `67e4e7d`: discovered test, exit 1, missing `snapshot.json` after Open. This confirms the requested file creation is absent; the subsequent JSON and reopen assertions have not yet executed. RED approved.
+
+Developer: implement only missing-file creation under this contract, preserve existing valid files and approved tests, run the focused test and `go test -count=1 ./...`, record results here and commit. Then Test Agent independently reruns without altering tests.
