@@ -346,22 +346,135 @@ func TestConcurrentUpdatesPreserveAllChanges(t *testing.T) {
 //
 // Read and Update report malformed JSON and preserve original bytes without running the update callback.
 func TestCorruptSnapshotReturnsErrorsWithoutResetting(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const fixture = `{"tasks":[`
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatalf("write corrupt snapshot fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open corrupt snapshot: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read corrupt snapshot bytes: %v", err)
+	}
+
+	if _, err := store.Read(); err == nil {
+		t.Fatal("Read error = nil, want malformed JSON error")
+	}
+	callbackCalled := false
+	if err := store.Update(func(snapshot *domain.Snapshot) error {
+		callbackCalled = true
+		snapshot.NextID++
+		return nil
+	}); err == nil {
+		t.Fatal("Update error = nil, want malformed JSON error")
+	}
+	if callbackCalled {
+		t.Error("Update callback ran for a corrupt snapshot")
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read corrupt snapshot bytes after operations: %v", err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("corrupt snapshot bytes changed: before %q, after %q", before, after)
+	}
 }
 
 // TestUpdateWriteFailurePreservesPreviousSnapshot describes: Update write failure preserves previous snapshot
 //
 // A filesystem failure before replacement is reported and the previous snapshot remains intact.
 func TestUpdateWriteFailurePreservesPreviousSnapshot(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	root := t.TempDir()
+	dir := filepath.Join(root, "store")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("create store directory: %v", err)
+	}
+	path := filepath.Join(dir, "snapshot.json")
+	const fixture = `{"tasks":[],"nextId":1}`
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatalf("write initial snapshot fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open initial snapshot: %v", err)
+	}
+	beforeBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial snapshot bytes: %v", err)
+	}
+	beforeSnapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read initial snapshot: %v", err)
+	}
+
+	movedDir := filepath.Join(root, "store-moved")
+	moved := false
+	restoreDir := func() error {
+		if !moved {
+			return nil
+		}
+		if err := os.Rename(movedDir, dir); err != nil {
+			return err
+		}
+		moved = false
+		return nil
+	}
+	t.Cleanup(func() {
+		if err := restoreDir(); err != nil {
+			t.Errorf("restore store directory during cleanup: %v", err)
+		}
+	})
+
+	var moveErr error
+	updateErr := store.Update(func(snapshot *domain.Snapshot) error {
+		if err := os.Rename(dir, movedDir); err != nil {
+			moveErr = err
+			return err
+		}
+		moved = true
+		snapshot.NextID = 2
+		return nil
+	})
+	if err := restoreDir(); err != nil {
+		t.Fatalf("restore store directory after update: %v", err)
+	}
+	if moveErr != nil {
+		t.Fatalf("move store directory during update: %v", moveErr)
+	}
+	if updateErr == nil {
+		t.Fatal("Update error = nil, want temporary-file creation failure")
+	}
+	if !errors.Is(updateErr, os.ErrNotExist) {
+		t.Fatalf("Update error = %v, want missing temporary-file directory error", updateErr)
+	}
+
+	afterBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot bytes after failed update: %v", err)
+	}
+	if !reflect.DeepEqual(afterBytes, beforeBytes) {
+		t.Errorf("snapshot bytes changed after failed update: before %q, after %q", beforeBytes, afterBytes)
+	}
+	afterSnapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read snapshot after failed update: %v", err)
+	}
+	assertSnapshotEqual(t, "snapshot after failed update", afterSnapshot, beforeSnapshot)
 }
 
 // TestOpenReturnsErrorForMissingParent describes: Open returns error for missing parent
 //
 // Opening a path whose parent directory is absent returns an error.
 func TestOpenReturnsErrorForMissingParent(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "missing-parent", "snapshot.json")
+	if _, err := storage.Open(path); err == nil {
+		t.Fatal("Open error = nil, want missing-parent error")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("snapshot stat error = %v, want not-exist", err)
+	}
 }
