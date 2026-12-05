@@ -1,5 +1,8 @@
 # Issue 6: REST invalid input and error mapping
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^TestRejectInvalidRESTInputAndMapErrors$' ./internal/api` at `f71621c`: null completed, unknown fields and trailing JSON were accepted and mutated storage, contrary to contract. Other documented validation and error cases passed as recorded below. RED approved. Developer corrects only confirmed validation defects without changing tests; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer if needed, Test Agent independent GREEN.
 
