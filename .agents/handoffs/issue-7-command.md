@@ -1,5 +1,8 @@
 # Issue 7: real executable MCP wiring
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^Test(CommandStartsServerAndReportsConfigurationErrors|CommandServesMCPAndPersistsTasksAcrossRestart)$' -v ./internal/server` at `d65e789`: real command returns 501 on `/mcp`, and official client initialize fails Not Implemented. Tool/restart checks have not run. The old 501 expectation was explicitly corrected for the new transport. RED approved. Developer wires `mcpapi.New` as MCP factory in `cmd/example` without changing tests or shared server.go; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent GREEN.
 
