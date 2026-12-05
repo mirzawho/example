@@ -17,4 +17,11 @@ Focused command: `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP
 
 The focused run stopped at that first PATCH status assertion. Optional-completion preservation, `/completed` true/false transitions and timestamps, DELETE response/tombstone persistence, list exclusion, reopen, and repeated-delete 404 assertions are implemented but were not reached in this RED run. No product files were changed.
 
-Senior independently reviews this RED before minimum mutation implementation. Preserve approved tests; Test Agent independently reruns focused and race suite after GREEN. Invalid-input coverage remains a separate cycle.
+## Developer GREEN evidence
+Developer added PATCH and DELETE routes for `/api/v1/tasks/{id}` and PATCH `/api/v1/tasks/{id}/completed`, delegating mutations only to `task.Service`. Text edits preserve other task fields, optional completion uses `Service.Edit`, completion-only changes use `Service.SetCompleted`, and DELETE returns the soft-deleted task from `Service.Delete`. Missing/deleted tasks map to JSON 404 responses; successful mutation responses use the JSON `data` envelope. No test files were changed.
+
+Focused command: `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP$' -v ./internal/api`. Exit 0; the approved mutation test passed, including completion transition timestamps, tombstone fields, list exclusion, persistence after reopen and repeated-delete 404.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Next: Test Agent independently reruns the unchanged focused mutation test and full race suite. Expanded invalid-input coverage remains a separate cycle.

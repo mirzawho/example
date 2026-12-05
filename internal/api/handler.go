@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mirzawho/example/internal/task"
@@ -31,20 +32,113 @@ type listResponse struct {
 // New exposes task creation and listing over HTTP using the shared Task SDK.
 func New(service *task.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/tasks" {
+		const collectionPath = "/api/v1/tasks"
+		if r.URL.Path == collectionPath {
+			switch r.Method {
+			case http.MethodPost:
+				createTask(w, r, service)
+			case http.MethodGet:
+				listTasks(w, r, service)
+			default:
+				w.Header().Set("Allow", "GET, POST")
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			}
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, collectionPath+"/") {
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		switch r.Method {
-		case http.MethodPost:
-			createTask(w, r, service)
-		case http.MethodGet:
-			listTasks(w, r, service)
-		default:
-			w.Header().Set("Allow", "GET, POST")
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, collectionPath+"/"), "/")
+		id, err := parseTaskID(parts[0])
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid task ID")
+			return
 		}
+		if len(parts) == 1 {
+			handleTaskMutation(w, r, service, id)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "completed" {
+			handleCompletionMutation(w, r, service, id)
+			return
+		}
+		writeError(w, http.StatusNotFound, "not found")
 	})
+}
+
+func handleTaskMutation(w http.ResponseWriter, r *http.Request, service *task.Service, id int64) {
+	switch r.Method {
+	case http.MethodPatch:
+		var input createRequest
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Text == nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+		updated, err := service.Edit(id, *input.Text, input.Completed)
+		if err != nil {
+			writeTaskError(w, err)
+			return
+		}
+		writeData(w, http.StatusOK, updated)
+	case http.MethodDelete:
+		deleted, err := service.Delete(id)
+		if err != nil {
+			writeTaskError(w, err)
+			return
+		}
+		writeData(w, http.StatusOK, deleted)
+	default:
+		w.Header().Set("Allow", "PATCH, DELETE")
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func handleCompletionMutation(w http.ResponseWriter, r *http.Request, service *task.Service, id int64) {
+	if r.Method != http.MethodPatch {
+		w.Header().Set("Allow", http.MethodPatch)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var input struct {
+		Completed *bool `json:"completed"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Completed == nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	updated, err := service.SetCompleted(id, *input.Completed)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, updated)
+}
+
+func parseTaskID(raw string) (int64, error) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errors.New("task ID must be a positive integer")
+	}
+	return id, nil
+}
+
+func writeTaskError(w http.ResponseWriter, err error) {
+	if errors.Is(err, task.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if errors.Is(err, task.ErrInvalidArgument) {
+		writeError(w, http.StatusBadRequest, "invalid task")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "internal server error")
+}
+
+func writeData(w http.ResponseWriter, status int, value any) {
+	writeJSON(w, status, struct {
+		Data any `json:"data"`
+	}{Data: value})
 }
 
 func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
@@ -62,9 +156,7 @@ func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
 		writeError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
-	writeJSON(w, http.StatusCreated, struct {
-		Data any `json:"data"`
-	}{Data: created})
+	writeData(w, http.StatusCreated, created)
 }
 
 func listTasks(w http.ResponseWriter, r *http.Request, service *task.Service) {
