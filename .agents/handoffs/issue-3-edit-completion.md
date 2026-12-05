@@ -1,5 +1,8 @@
 # Issue 3: edit and completion transitions
 
+## Senior RED review and Developer handoff
+Senior independently ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task` at `751437a`: both tests were discovered and failed on the explicit unimplemented Edit and SetCompleted product errors. Later transition assertions did not run. RED approved. Developer implements approved methods without changing tests; run the focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Developer for compile-ready surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
