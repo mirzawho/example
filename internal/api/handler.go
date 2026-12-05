@@ -49,13 +49,18 @@ type listResponse struct {
 // New exposes task creation and listing over HTTP using the shared Task SDK.
 func New(service *task.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, err := parseRESTQuery(r.URL.RawQuery)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid query parameters")
+			return
+		}
 		const collectionPath = "/api/v1/tasks"
 		if r.URL.Path == collectionPath {
 			switch r.Method {
 			case http.MethodPost:
 				createTask(w, r, service)
 			case http.MethodGet:
-				listTasks(w, r, service)
+				listTasks(w, r, service, query)
 			default:
 				w.Header().Set("Allow", "GET, POST")
 				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -84,11 +89,24 @@ func New(service *task.Service) http.Handler {
 	})
 }
 
+func parseRESTQuery(raw string) (url.Values, error) {
+	query, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, values := range query {
+		if len(values) > 1 {
+			return nil, errors.New("duplicate query parameter")
+		}
+	}
+	return query, nil
+}
+
 func handleTaskMutation(w http.ResponseWriter, r *http.Request, service *task.Service, id int64) {
 	switch r.Method {
 	case http.MethodPatch:
 		var input createRequest
-		if err := decodeJSONBody(r, &input); err != nil || input.Text == nil {
+		if err := decodeJSONBody(r, &input, "text", "completed"); err != nil || input.Text == nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
@@ -124,7 +142,7 @@ func handleCompletionMutation(w http.ResponseWriter, r *http.Request, service *t
 	var input struct {
 		Completed optionalBool `json:"completed"`
 	}
-	if err := decodeJSONBody(r, &input); err != nil || !input.Completed.Present {
+	if err := decodeJSONBody(r, &input, "completed"); err != nil || !input.Completed.Present {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
@@ -164,7 +182,7 @@ func writeData(w http.ResponseWriter, status int, value any) {
 
 func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
 	var input createRequest
-	if err := decodeJSONBody(r, &input); err != nil || input.Text == nil {
+	if err := decodeJSONBody(r, &input, "text", "completed"); err != nil || input.Text == nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
@@ -180,8 +198,7 @@ func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
 	writeData(w, http.StatusCreated, created)
 }
 
-func listTasks(w http.ResponseWriter, r *http.Request, service *task.Service) {
-	query := r.URL.Query()
+func listTasks(w http.ResponseWriter, r *http.Request, service *task.Service, query url.Values) {
 	filter := task.Filter{}
 	if raw, present := query["completed"]; present {
 		if len(raw) != 1 {
@@ -279,18 +296,26 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func decodeJSONBody(r *http.Request, destination any) error {
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
+func decodeJSONBody(r *http.Request, destination any, allowedKeys ...string) error {
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
 		return err
 	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return errors.New("multiple JSON values")
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("JSON body must be an object")
+	}
+	allowed := make(map[string]struct{}, len(allowedKeys))
+	for _, key := range allowedKeys {
+		allowed[key] = struct{}{}
+	}
+	for key := range fields {
+		if _, ok := allowed[key]; !ok {
+			return errors.New("unknown JSON field")
 		}
-		return err
 	}
-	return nil
+	return json.Unmarshal(data, destination)
 }

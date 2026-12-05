@@ -3,14 +3,14 @@
   "info": {
     "title": "Todo List API",
     "version": "1.0.0",
-    "description": "REST API for creating, listing, editing, completing, and deleting tasks. All task operations use the shared Task Service."
+    "description": "REST API for creating, listing, editing, completing, and deleting tasks. All task operations use the shared Task Service. JSON request property names are case-sensitive and must use the exact lowercase names in each schema. Across every route, malformed query percent-encoding and any repeated decoded query parameter name are rejected with 400; otherwise unrecognized query names are ignored."
   },
   "paths": {
     "/api/v1/tasks": {
       "get": {
         "operationId": "listTasks",
         "summary": "List tasks",
-        "description": "Returns live tasks ordered by ID. Date filters are inclusive. Page defaults to 1 and perpage defaults to 25.",
+        "description": "Returns live tasks ordered by ID. Date filters are inclusive. Page defaults to 1 and perpage defaults to 25. Query names must be unique; malformed percent-encoding is rejected with 400.",
         "parameters": [
           {
             "name": "createdFrom",
@@ -70,7 +70,7 @@
       "post": {
         "operationId": "createTask",
         "summary": "Create a task",
-        "description": "Creates a task without trimming its text. If completed is omitted, it defaults to false.",
+        "description": "Creates a task without trimming its text. If completed is omitted, it defaults to false. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
         "requestBody": { "$ref": "#/components/requestBodies/CreateTask" },
         "responses": {
           "201": { "$ref": "#/components/responses/TaskCreated" },
@@ -93,7 +93,7 @@
       "patch": {
         "operationId": "editTask",
         "summary": "Edit a task",
-        "description": "Updates task text and optionally its completion state.",
+        "description": "Updates task text and optionally its completion state. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
         "requestBody": { "$ref": "#/components/requestBodies/EditTask" },
         "responses": {
           "200": { "$ref": "#/components/responses/TaskUpdated" },
@@ -106,7 +106,7 @@
       "delete": {
         "operationId": "deleteTask",
         "summary": "Delete a task",
-        "description": "Soft-deletes a task and returns the retained tombstone.",
+        "description": "Soft-deletes a task and returns the retained tombstone. Query names must be unique and malformed percent-encoding is rejected.",
         "responses": {
           "200": { "$ref": "#/components/responses/TaskUpdated" },
           "400": { "$ref": "#/components/responses/BadRequest" },
@@ -129,7 +129,7 @@
       "patch": {
         "operationId": "setTaskCompleted",
         "summary": "Set task completion",
-        "description": "Sets a task's completion state.",
+        "description": "Sets a task's completion state. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
         "requestBody": { "$ref": "#/components/requestBodies/SetTaskCompleted" },
         "responses": {
           "200": { "$ref": "#/components/responses/TaskUpdated" },
@@ -215,6 +215,7 @@
     "schemas": {
       "CreateTaskRequest": {
         "type": "object",
+        "description": "Property names are case-sensitive and must be exactly text or completed.",
         "additionalProperties": false,
         "required": ["text"],
         "properties": {
@@ -224,6 +225,7 @@
       },
       "EditTaskRequest": {
         "type": "object",
+        "description": "Property names are case-sensitive and must be exactly text or completed.",
         "additionalProperties": false,
         "required": ["text"],
         "properties": {
@@ -233,6 +235,7 @@
       },
       "SetTaskCompletedRequest": {
         "type": "object",
+        "description": "The property name is case-sensitive and must be exactly completed.",
         "additionalProperties": false,
         "required": ["completed"],
         "properties": {

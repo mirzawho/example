@@ -12,7 +12,7 @@ Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent
 `TestRejectCaseVariantRESTBodyKeys`: real HTTP POST, PATCH item and PATCH completion with case variants `TEXT`, `Text`, `COMPLETED`, `Completed` including bodies containing otherwise valid keys; assert 400 JSON and unchanged snapshot; proper lowercase keys still work in control cases. No task assertions or product implementation by Senior.
 
 ## State and next action
-Senior created scaffolds with verified TestGen v0.1.0; not RED. Test Agent adds assertions and reports actual failures; Senior independently verifies before Developer fixes parsing via `url.ParseQuery`, rejects duplicates consistently, enforces exact allowed JSON keys, and updates `docs/openapi.json` descriptions to specify policy. Preserve tests. Test Agent independently reruns focused and race suite. Senior runs independent OpenAPI validator, vet and full suite.
+Senior created scaffolds with verified TestGen v0.1.0; this was not RED. Test Agent then added assertions and reported the concrete RED shown below; Senior approved the behavior. Developer implemented strict parsing and documentation without changing tests.
 
 ## Test Agent RED evidence
 Implemented the two HTTP test scenarios using a real file-backed Store and `httptest.Server`. Malformed query strings are installed directly in `URL.RawQuery` so the client sends them to the handler. Each rejected-query/body case checks for a JSON 400 and compares persisted bytes with the original fixture; ordinary query and lowercase-body controls cover GET, POST, PATCH and DELETE. No product or OpenAPI document was changed.
@@ -34,3 +34,12 @@ FAIL github.com/mirzawho/example/internal/api
 ```
 
 This is behavioral RED, not a compile or placeholder failure. Error-envelope assertions and byte-for-byte nonmutation checks ran for the invalid cases; the outputs show mutation where invalid input was accepted by POST/PATCH/DELETE. The already-implemented duplicate-completed rejection is recorded as passing rather than claimed as a failure. `gofmt` and `git diff --check` completed successfully.
+
+## Developer GREEN evidence
+Developer now parses every REST request's raw query with `url.ParseQuery` before route/method handling and rejects parse errors or any decoded query name with multiple values. This covers collection and mutation routes, including repeated unknown names, without mutating storage. JSON bodies are first decoded into a raw object map and checked against the exact allowed lowercase keys for that route before typed decoding; unknown and case-variant names return JSON 400. `docs/openapi.json` documents case-sensitive body property names and the query parse/uniqueness policy. No tests were changed.
+
+Focused command: `go test -count=1 -run '^(TestRejectMalformedAndDuplicateRESTQueries|TestRejectCaseVariantRESTBodyKeys)$' -v ./internal/api`. Exit 0; malformed percent encoding, duplicate known/unknown query names across routes, case-variant body keys, JSON errors and nonmutation checks passed. Ordinary unique query parameters and lowercase body keys remained accepted.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Next: Test Agent independently reruns the unchanged focused tests and full race suite. Senior's independent OpenAPI validator, vet and full suite remain separately tracked checks.
