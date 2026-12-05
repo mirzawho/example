@@ -128,14 +128,149 @@ func assertCreatedSnapshot(t *testing.T, label string, got domain.Snapshot, want
 //
 // Edit preserves text exactly and only changes completion when explicitly provided.
 func TestEditTaskPreservesOptionalCompletion(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+
+	created, err := service.Create("original", true)
+	if err != nil {
+		t.Fatalf("create initial task: %v", err)
+	}
+
+	textWithWhitespace := "  revised text  "
+	unchangedCompletion, err := service.Edit(created.ID, textWithWhitespace, nil)
+	if err != nil {
+		t.Fatalf("edit text without completion change: %v", err)
+	}
+	wantUnchangedCompletion := created
+	wantUnchangedCompletion.Text = textWithWhitespace
+	assertCreatedTask(t, "edit with nil completion", unchangedCompletion, wantUnchangedCompletion)
+
+	markIncomplete := false
+	emptied, err := service.Edit(created.ID, "", &markIncomplete)
+	if err != nil {
+		t.Fatalf("edit to empty text and incomplete: %v", err)
+	}
+	wantIncomplete := unchangedCompletion
+	wantIncomplete.Text = ""
+	wantIncomplete.Completed = false
+	wantIncomplete.CompletedAt = nil
+	assertCreatedTask(t, "edit to incomplete", emptied, wantIncomplete)
+
+	markComplete := true
+	completedBefore := time.Now().UTC()
+	completedAgain, err := service.Edit(created.ID, "completed again", &markComplete)
+	completedAfter := time.Now().UTC()
+	if err != nil {
+		t.Fatalf("edit back to completed: %v", err)
+	}
+	wantCompleted := emptied
+	wantCompleted.Text = "completed again"
+	wantCompleted.Completed = true
+	wantCompleted.CompletedAt = completedAgain.CompletedAt
+	assertCreatedTask(t, "edit to completed", completedAgain, wantCompleted)
+	if completedAgain.CompletedAt == nil {
+		t.Fatal("completed task CompletedAt = nil, want transition timestamp")
+	}
+	assertTransitionTimeWithin(t, "edit completion transition", *completedAgain.CompletedAt, completedBefore, completedAfter)
+
+	wantTasks := []domain.Task{completedAgain}
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read task store after edits: %v", err)
+	}
+	assertCreatedSnapshot(t, "snapshot after edits", snapshot, wantTasks, 2)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened task store: %v", err)
+	}
+	assertCreatedSnapshot(t, "snapshot after edit reopen", afterReopen, wantTasks, 2)
 }
 
 // TestCompletionTransitionsPreserveTimestamps describes: Completion transitions preserve timestamps
 //
 // Completion transitions update or preserve UTC completion timestamps according to the requested state.
 func TestCompletionTransitionsPreserveTimestamps(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+
+	created, err := service.Create("stable text", false)
+	if err != nil {
+		t.Fatalf("create initial task: %v", err)
+	}
+
+	completedBefore := time.Now().UTC()
+	completedOnce, err := service.SetCompleted(created.ID, true)
+	completedAfter := time.Now().UTC()
+	if err != nil {
+		t.Fatalf("set completed true: %v", err)
+	}
+	wantCompleted := created
+	wantCompleted.Completed = true
+	wantCompleted.CompletedAt = completedOnce.CompletedAt
+	assertCreatedTask(t, "first completed transition", completedOnce, wantCompleted)
+	if completedOnce.CompletedAt == nil {
+		t.Fatal("CompletedAt = nil, want transition timestamp")
+	}
+	assertTransitionTimeWithin(t, "first completed transition", *completedOnce.CompletedAt, completedBefore, completedAfter)
+
+	repeatedComplete, err := service.SetCompleted(created.ID, true)
+	if err != nil {
+		t.Fatalf("repeat completed true: %v", err)
+	}
+	assertCreatedTask(t, "repeated completed state", repeatedComplete, completedOnce)
+
+	cleared, err := service.SetCompleted(created.ID, false)
+	if err != nil {
+		t.Fatalf("set completed false: %v", err)
+	}
+	wantIncomplete := completedOnce
+	wantIncomplete.Completed = false
+	wantIncomplete.CompletedAt = nil
+	assertCreatedTask(t, "transition to incomplete", cleared, wantIncomplete)
+
+	repeatedIncomplete, err := service.SetCompleted(created.ID, false)
+	if err != nil {
+		t.Fatalf("repeat completed false: %v", err)
+	}
+	assertCreatedTask(t, "repeated incomplete state", repeatedIncomplete, cleared)
+
+	wantTasks := []domain.Task{repeatedIncomplete}
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read task store after completion transitions: %v", err)
+	}
+	assertCreatedSnapshot(t, "snapshot after completion transitions", snapshot, wantTasks, 2)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened task store: %v", err)
+	}
+	assertCreatedSnapshot(t, "snapshot after completion reopen", afterReopen, wantTasks, 2)
+}
+
+func assertTransitionTimeWithin(t *testing.T, label string, got, before, after time.Time) {
+	t.Helper()
+	if got.Location() != time.UTC {
+		t.Errorf("%s location = %s, want UTC", label, got.Location())
+	}
+	if got.Before(before) || got.After(after) {
+		t.Errorf("%s time = %s, want within [%s, %s]", label, got, before, after)
+	}
 }
