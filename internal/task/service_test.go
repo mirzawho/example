@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -506,8 +507,118 @@ func assertTaskFileBytesEqual(t *testing.T, label, path string, want []byte) {
 
 // TestTaskChangesSurviveProcessRestart describes: Task changes survive process restart
 //
-// A fresh process reads tasks created and edited by a process that has exited and allocates the next ID.
+// A fresh process reads a created and edited task, then creates the next sequential ID.
 func TestTaskChangesSurviveProcessRestart(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const modeEnv = "EXAMPLE_TASK_RESTART_MODE"
+	const pathEnv = "EXAMPLE_TASK_RESTART_PATH"
+	if mode := os.Getenv(modeEnv); mode != "" {
+		path := os.Getenv(pathEnv)
+		store, err := storage.Open(path)
+		if err != nil {
+			t.Fatalf("open task store in %s helper: %v", mode, err)
+		}
+		service := task.New(store)
+		switch mode {
+		case "write":
+			created, err := service.Create("before restart", false)
+			if err != nil {
+				t.Fatalf("create task in writer process: %v", err)
+			}
+			if created.ID != 1 {
+				t.Fatalf("first created task ID = %d, want 1", created.ID)
+			}
+
+			completed := true
+			completedBefore := time.Now().UTC()
+			updated, err := service.Edit(created.ID, "persisted after restart", &completed)
+			completedAfter := time.Now().UTC()
+			if err != nil {
+				t.Fatalf("edit task in writer process: %v", err)
+			}
+			want := created
+			want.Text = "persisted after restart"
+			want.Completed = true
+			want.CompletedAt = updated.CompletedAt
+			assertCreatedTask(t, "writer task after edit", updated, want)
+			if updated.CompletedAt == nil {
+				t.Fatal("writer task CompletedAt = nil, want completion timestamp")
+			}
+			assertTransitionTimeWithin(t, "writer task completion time", *updated.CompletedAt, completedBefore, completedAfter)
+			expectedBytes, err := json.Marshal(updated)
+			if err != nil {
+				t.Fatalf("encode writer task expectation: %v", err)
+			}
+			if err := os.WriteFile(path+".expected", expectedBytes, 0o600); err != nil {
+				t.Fatalf("write reader task expectation: %v", err)
+			}
+		case "read":
+			persisted, err := service.Get(1)
+			if err != nil {
+				t.Fatalf("Get task in fresh reader process: %v", err)
+			}
+			expectedBytes, err := os.ReadFile(path + ".expected")
+			if err != nil {
+				t.Fatalf("read writer task expectation: %v", err)
+			}
+			var expected domain.Task
+			if err := json.Unmarshal(expectedBytes, &expected); err != nil {
+				t.Fatalf("decode writer task expectation: %v", err)
+			}
+			assertCreatedTask(t, "task after process restart", persisted, expected)
+			if persisted.ID != 1 {
+				t.Errorf("persisted task ID = %d, want 1", persisted.ID)
+			}
+			if persisted.Text != "persisted after restart" {
+				t.Errorf("persisted task Text = %q, want %q", persisted.Text, "persisted after restart")
+			}
+			if !persisted.Completed {
+				t.Error("persisted task Completed = false, want true")
+			}
+			if persisted.CreatedAt.IsZero() || persisted.CreatedAt.Location() != time.UTC {
+				t.Errorf("persisted CreatedAt = %s (%s), want nonzero UTC time", persisted.CreatedAt, persisted.CreatedAt.Location())
+			}
+			if persisted.CompletedAt == nil {
+				t.Fatal("persisted CompletedAt = nil, want completion time")
+			}
+			if persisted.CompletedAt.Location() != time.UTC {
+				t.Errorf("persisted CompletedAt location = %s, want UTC", persisted.CompletedAt.Location())
+			}
+			if persisted.CompletedAt.Before(persisted.CreatedAt) {
+				t.Errorf("persisted CompletedAt %s precedes CreatedAt %s", *persisted.CompletedAt, persisted.CreatedAt)
+			}
+			if persisted.Deleted || persisted.DeletedAt != nil {
+				t.Errorf("persisted deletion fields = (%t, %v), want (false, nil)", persisted.Deleted, persisted.DeletedAt)
+			}
+
+			next, err := service.Create("created by reader", false)
+			if err != nil {
+				t.Fatalf("create next task in reader process: %v", err)
+			}
+			if next.ID != 2 {
+				t.Errorf("next task ID after process restart = %d, want 2", next.ID)
+			}
+			snapshot, err := store.Read()
+			if err != nil {
+				t.Fatalf("read task snapshot in reader process: %v", err)
+			}
+			if snapshot.NextID != 3 {
+				t.Errorf("snapshot NextID after reader create = %d, want 3", snapshot.NextID)
+			}
+		case "":
+			t.Fatal("restart helper mode is empty")
+		default:
+			t.Fatalf("unknown restart helper mode %q", mode)
+		}
+		return
+	}
+
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	for _, mode := range []string{"write", "read"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestTaskChangesSurviveProcessRestart$")
+		cmd.Env = append(os.Environ(), modeEnv+"="+mode, pathEnv+"="+path)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s helper process failed: %v\n%s", mode, err, output)
+		}
+	}
 }
