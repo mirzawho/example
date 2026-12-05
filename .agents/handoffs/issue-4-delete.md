@@ -10,5 +10,11 @@ See `docs/architecture.md` Issue #4. `Delete(id int64) (domain.Task,error)` atom
 
 `TestListAndDeletePropagateStorageErrors`: replace file with syntactically corrupt JSON; verify List with valid args and Delete return actual storage JSON error (not ErrNotFound), and corrupt bytes unchanged. This tests one concrete failure, not all IO errors.
 
-## State and next action
-Senior generated two placeholders with verified TestGen v0.1.0; placeholders are not RED. Developer creates only compile-ready Delete method with explicit unimplemented error. Test Agent implements assertions and reports actual RED/pass; Senior independently verifies any RED before Developer implements minimum behavior. No weakening tests; independent GREEN and race suite follow.
+## Current state
+Senior generated two placeholders with verified TestGen v0.1.0; they are not RED. Developer added only the compile-ready `Delete` method with an explicit unimplemented error and no deletion behavior. `internal/task/service_test.go` was not changed.
+
+## Compile-ready API evidence
+Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/storage` and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
+
+## Next action
+Test Agent implements assertions and reports actual RED/pass; Senior independently verifies any RED before Developer implements minimum behavior. No weakening tests; independent GREEN and race suite follow.
