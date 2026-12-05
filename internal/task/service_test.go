@@ -503,3 +503,11 @@ func assertTaskFileBytesEqual(t *testing.T, label, path string, want []byte) {
 		t.Errorf("%s changed: want %q, got %q", label, want, got)
 	}
 }
+
+// TestTaskChangesSurviveProcessRestart describes: Task changes survive process restart
+//
+// A fresh process reads tasks created and edited by a process that has exited and allocates the next ID.
+func TestTaskChangesSurviveProcessRestart(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
