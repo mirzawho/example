@@ -14,6 +14,19 @@ Issue #5's legacy command test expects bare GET `/mcp` 501 because the handler w
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; not RED. Test Agent implements assertions and specifically approved legacy expectation update; records actual RED; Senior verifies before Developer wires `mcpapi.New` in `cmd/example` without modifying shared server.go or tests. Independent GREEN and race suite follow.
 
+## Developer GREEN evidence
+Wired `mcpapi.New` as the executable's MCP factory in `cmd/example`; left the shared server router and tests unchanged.
+
+Focused command: `go test ./internal/server -run '^(TestCommandStartsServerAndReportsConfigurationErrors|TestCommandServesMCPAndPersistsTasksAcrossRestart)$' -count=1 -v`
+
+Result: PASS. Configuration behavior remained correct; the real command accepted official MCP Streamable HTTP initialization, served all task tools, and retained task mutations across process restart.
+
+Full command: `go test -race -count=1 ./...`
+
+Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task`; `cmd/example` and `internal/domain` have no test files.
+
+Tests were preserved. No additional limitation observed in this wiring cycle.
+
 ## Test Agent RED evidence
 Implemented the executable test by building and launching the real `cmd/example` binary, connecting with official Go SDK v1.9.0 `mcp.Client` and `StreamableClientTransport` at `/mcp`, checking the six-tool inventory and catalog descriptions, calling create/list/edit/completion/delete, then stopping and restarting the command on the same data file. It checks that delete returns a tombstone, the restarted MCP client sees an empty live list, and storage retains the tombstone. No product code was changed.
 
