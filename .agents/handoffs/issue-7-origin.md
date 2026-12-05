@@ -38,3 +38,19 @@ go test ./internal/mcpapi -run '^TestMCPValidatesBrowserOriginsBeforeSessionCrea
 ```
 
 The command compiled and executed the test, then failed on behavior (exit status 1). The three allowed controls passed: each returned HTTP 200 and a non-empty `Mcp-Session-Id`, including the TLS same-origin request. All seven denied cases failed both assertions: each returned HTTP 200 with a successful initialize response and a non-empty `Mcp-Session-Id`, instead of HTTP 403 before session creation. The spoofed proxy headers did not alter this outcome. This is a behavioral RED, not a compile or placeholder failure. No product code was changed.
+
+## Test Agent independent GREEN verification
+
+At commit `cebe4e2`, the approved Origin test and product implementation were unchanged. Both independent commands passed:
+
+```text
+go test -race ./internal/mcpapi -run '^TestMCPValidatesBrowserOriginsBeforeSessionCreation$' -count=1 -v
+```
+
+Result: PASS. The focused run passed the no-Origin HTTP, same-origin HTTP, and same-origin HTTPS controls, plus foreign, wrong-scheme, wrong-port, malformed, literal `null`, multiple Origin values, and spoofed proxy headers.
+
+```text
+go test -race -count=1 ./...
+```
+
+Result: PASS. `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task` passed; `cmd/example` and `internal/domain` have no test files. No tests or product files were edited during this independent run.
