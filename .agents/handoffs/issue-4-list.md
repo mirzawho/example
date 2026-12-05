@@ -1,5 +1,8 @@
 # Issue 4: list filters and pagination
 
+## Senior review and GREEN handoff
+Senior found and approved correction of two inconsistent pagination test expectations at `2c42de4`: compare disjoint pages of the same size, and expect only the first 25 of 30 equal-bound results on the default page. Senior independently reran the focused tests; the List stub causes behavioral failures in all filter subtests and the first pagination call, while later pagination checks were not reached. RED approved. Developer implements only the approved List contract without changing tests; run focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Developer for compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
