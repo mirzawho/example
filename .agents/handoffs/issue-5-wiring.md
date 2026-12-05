@@ -35,5 +35,9 @@ Focused command: `go test -count=1 -run '^Test(HandlersShareOneTaskServiceAndRou
 
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `internal/domain` has no test files.
 
-## Next action
-Test Agent independently reruns the unchanged focused tests and full race suite. CLI startup remains a separate cycle. Limitations: API and MCP are injected handlers or temporary 501 responses; this wiring does not implement either protocol, and storage synchronization remains scoped to the shared Store instance.
+## Test Agent independent GREEN evidence
+Test Agent independently reran `go test -count=1 -run '^Test(HandlersShareOneTaskServiceAndRouteCorrectly|ServerInitializationRejectsInvalidStorage)$' -v ./internal/server`: exit 0; both tests passed without modifying test or product files.
+
+Test Agent independently ran `go test -race -count=1 ./...`: exit 0. `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `internal/domain` has no test files.
+
+The focused checks again verified same-service injection and cross-handler visibility, route/path preservation, 404/501 behavior, invalid storage startup handling, preservation of corrupt bytes, factory call ordering, and successful use of a newly initialized store. CLI startup remains a separate cycle. Limitations: API and MCP are injected handlers or temporary 501 responses; this wiring does not implement either protocol, and storage synchronization remains scoped to the shared Store instance.
