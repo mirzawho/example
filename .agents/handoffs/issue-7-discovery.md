@@ -17,3 +17,21 @@ Dependency command: `go get github.com/modelcontextprotocol/go-sdk@v1.9.0`. Go t
 Compile command: `go test -run '^$' ./...`. Exit 0; `internal/mcpapi` and all project packages compiled with tests not run. This confirms compile readiness only, not behavioral RED or GREEN.
 
 Next: Test Agent adds the official client assertions and records behavioral RED; Senior verifies before Developer implements minimum protocol behavior. Preserve tests; Test Agent independently reruns focused and race suite. The future MCP behavior must use the pinned official SDK; no fake transport is permitted.
+
+## Test Agent RED evidence
+Implemented the scaffold as an end-to-end test using the pinned official Go SDK v1.9.0 `mcp.Client` and `StreamableClientTransport`, connected to an `httptest.Server` exposing `mcpapi.New` at `/mcp`. The test connects, lists tools, checks the `catalog` description and object input schema, calls `catalog`, and requires a successful result containing useful catalog information. This follows the official SDK protocol documentation's `StreamableClientTransport` plus `Client.Connect` lifecycle. No product implementation or module files were changed.
+
+The first focused run was blocked before test compilation by a missing `go.sum` entry for the SDK's transitive `github.com/google/jsonschema-go/jsonschema` dependency. I coordinated with Senior and did not edit `go.mod` or `go.sum`; Senior committed the dependency checksum fix at `28fe084`.
+
+After that dependency fix, focused command `go test ./internal/mcpapi -run '^TestMCPClientDiscoversCatalogOverHTTP$' -count=1 -v` compiled and discovered the test, then produced this protocol-level RED:
+
+```text
+=== RUN   TestMCPClientDiscoversCatalogOverHTTP
+    handler_test.go:41: connect official MCP client over Streamable HTTP: calling "initialize": sending "initialize": Not Implemented
+--- FAIL: TestMCPClientDiscoversCatalogOverHTTP (0.03s)
+FAIL
+FAIL github.com/mirzawho/example/internal/mcpapi 0.975s
+FAIL
+```
+
+The client reaches the `/mcp` handler, whose current stub returns HTTP 501; the official client's `initialize` request therefore fails. This is behavioral RED, not a placeholder or build failure. Since session initialization fails, `tools/list`, the catalog schema assertions, and `tools/call` assertions are not reached in this run and remain unverified until the MCP handler is implemented. `git diff -- go.mod go.sum` was empty after the dependency fix; `gofmt` and `git diff --check` completed successfully.
