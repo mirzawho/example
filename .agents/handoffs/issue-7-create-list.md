@@ -14,6 +14,19 @@ Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds official client assertions, records actual RED; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. No fake product capability.
 
+## Developer GREEN evidence
+Implemented `create_task` and `list_tasks` with the official SDK's typed `mcp.AddTool` handlers. Both call only the shared Task Service. Create preserves supplied text, defaults omitted `completed` to false, and returns the structured `data` envelope. List parses RFC3339 and `YYYY-MM-DD` bounds (UTC midnight for dates), delegates inclusive filtering and pagination to Core, and returns the structured data/pagination envelope. Tool failures return generic MCP tool errors without exposing storage details. `tools/list` and catalog now describe catalog, create_task, and list_tasks, the tools currently registered in this cycle. Tests were not changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPCreateAndListTasksWithFilters$' -count=1 -v`
+
+Result: PASS. The official MCP client verified advertised object schemas and required text, exact and empty text creation, default/explicit completion, timestamps, persistence after reopen, catalog descriptions, inclusive date bounds, true/false/null completion filters, and pagination.
+
+Full command: `go test -race -count=1 ./...`
+
+Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task`; `cmd/example` and `internal/domain` have no test files.
+
+Limitation: this handoff implements only the approved create/list cycle. Catalog lists the three tools registered so far; later MCP cycles add the remaining tools.
+
 ## Test Agent RED evidence
 Implemented the test with the official Go SDK v1.9.0 client and `StreamableClientTransport` over a real `httptest.Server` backed by a temporary file Store and Task Service. It checks `tools/list` schemas and descriptions, exact text/empty-text creates and completion defaults, persistence after reopen, catalog descriptions, date-boundary and completion filters, and pagination. No product implementation was changed.
 
