@@ -8,10 +8,7 @@ import (
 	"github.com/mirzawho/example/internal/storage"
 )
 
-var (
-	errEditNotImplemented         = errors.New("task edit not implemented")
-	errSetCompletedNotImplemented = errors.New("task set completed not implemented")
-)
+var errTaskNotFound = errors.New("task not found")
 
 // Service implements task operations using the shared storage store.
 type Service struct {
@@ -48,14 +45,63 @@ func (s *Service) Create(text string, completed bool) (domain.Task, error) {
 	return created, nil
 }
 
-// Edit is not implemented yet; it returns an explicit error until task editing
-// is developed in its own TDD cycle.
+// Edit updates a task's text and changes completion only when completed is nonnil.
 func (s *Service) Edit(id int64, text string, completed *bool) (domain.Task, error) {
-	return domain.Task{}, errEditNotImplemented
+	var updated domain.Task
+	err := s.store.Update(func(snapshot *domain.Snapshot) error {
+		for i := range snapshot.Tasks {
+			task := &snapshot.Tasks[i]
+			if task.ID != id || task.Deleted {
+				continue
+			}
+
+			task.Text = text
+			if completed != nil {
+				setCompletion(task, *completed)
+			}
+			updated = *task
+			return nil
+		}
+		return errTaskNotFound
+	})
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return updated, nil
 }
 
-// SetCompleted is not implemented yet; it returns an explicit error until
-// completion changes are developed in their own TDD cycle.
+// SetCompleted changes a task's completion state.
 func (s *Service) SetCompleted(id int64, completed bool) (domain.Task, error) {
-	return domain.Task{}, errSetCompletedNotImplemented
+	var updated domain.Task
+	err := s.store.Update(func(snapshot *domain.Snapshot) error {
+		for i := range snapshot.Tasks {
+			task := &snapshot.Tasks[i]
+			if task.ID != id || task.Deleted {
+				continue
+			}
+
+			setCompletion(task, completed)
+			updated = *task
+			return nil
+		}
+		return errTaskNotFound
+	})
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return updated, nil
+}
+
+func setCompletion(task *domain.Task, completed bool) {
+	if task.Completed == completed {
+		return
+	}
+
+	task.Completed = completed
+	if completed {
+		completedAt := time.Now().UTC()
+		task.CompletedAt = &completedAt
+		return
+	}
+	task.CompletedAt = nil
 }

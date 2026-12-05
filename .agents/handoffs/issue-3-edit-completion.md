@@ -1,7 +1,7 @@
 # Issue 3: edit and completion transitions
 
-## Senior RED review and Developer handoff
-Senior independently ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task` at `751437a`: both tests were discovered and failed on the explicit unimplemented Edit and SetCompleted product errors. Later transition assertions did not run. RED approved. Developer implements approved methods without changing tests; run the focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+## Senior RED review
+Senior independently ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task` at `751437a`: both tests were discovered and failed on the explicit unimplemented Edit and SetCompleted product errors. Later transition assertions did not run. RED was approved before implementation.
 
 ## From / To
 Senior to Developer for compile-ready surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
@@ -13,13 +13,21 @@ Senior to Developer for compile-ready surface, Test Agent RED, Senior review, De
 `TestEditTaskPreservesOptionalCompletion`: create a task, edit whitespace/empty text with nil completed and ensure completion and time unchanged; edit with explicit true and false, verify both status transitions, returned fields, untouched CreatedAt and persistence across reopen. `TestCompletionTransitionsPreserveTimestamps`: on one task, call SetCompleted(true), repeat true, call false, repeat false; verify correct timestamp within before/after UTC interval, exact preservation on repetition, nil on reset, and unchanged text/ID/CreatedAt and persisted state. Tests use actual storage; no sleeps required.
 
 ## Current state
-Senior created two placeholders with verified TestGen v0.1.0; they were not RED. Test Agent completed the specified assertions and helpers in `internal/task/service_test.go` without changing product code or previous tests. Developer added only `Edit` and `SetCompleted` methods returning explicit unimplemented errors, with no business behavior.
+Senior created two placeholders with verified TestGen v0.1.0; they were not RED. Test Agent completed the specified assertions and helpers in `internal/task/service_test.go` without changing product code or previous tests. Developer implemented the approved Edit and SetCompleted behavior through the shared Store update; tests were not changed during implementation.
 
 ## Compile-ready API evidence
 Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/storage` and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
 
-## Next action
-Senior independently reviews the behavioral RED evidence below before GREEN; no weakening of tests. Independent GREEN and race suite are required.
+## TDD sequence
+The compile-only surface preceded Test Agent assertions. Senior then reviewed the behavioral RED, after which Developer implemented the approved behavior. Test Agent independent verification is pending.
 
 ## Test Agent RED evidence
-Test Agent ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task`: both tests were discovered and the command exited 1. `TestEditTaskPreservesOptionalCompletion` failed at `service_test.go:146` on its first edit with `task edit not implemented`; `TestCompletionTransitionsPreserveTimestamps` failed at `service_test.go:218` on the first SetCompleted call with `task set completed not implemented`. Both are behavioral failures from the explicit unimplemented API methods, not compile or placeholder failures. The edit test's explicit completion changes, field/timestamp checks, persistence and reopen checks were not reached. The completion test's repeated true, false transition, repeated false, timestamp checks, persistence and reopen checks were not reached. Initial Create passed in both test cases.
+Test Agent ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task`: both tests were discovered and the command exited 1. `TestEditTaskPreservesOptionalCompletion` failed at `service_test.go:146` on its first edit with `task edit not implemented`; `TestCompletionTransitionsPreserveTimestamps` failed at `service_test.go:218` on the first SetCompleted call with `task set completed not implemented`. Both were behavioral failures from the explicit unimplemented API methods, not compile or placeholder failures. The edit test's explicit completion changes, field/timestamp checks, persistence and reopen checks were not reached. The completion test's repeated true, false transition, repeated false, timestamp checks, persistence and reopen checks were not reached. Initial Create passed in both test cases.
+
+## Developer GREEN evidence
+Developer ran `go test -count=1 -run '^Test(EditTaskPreservesOptionalCompletion|CompletionTransitionsPreserveTimestamps)$' -v ./internal/task`: exit 0; both approved tests passed. Developer also ran `go test -race -count=1 ./...`: exit 0; all package tests passed under the race detector. The scenarios verified exact text replacement, optional completion preservation, timestamp creation/reset/repetition, unchanged IDs and CreatedAt, and persistence across reopen. Test source was not modified.
+
+Invalid/deleted ID and storage-error cases remain separate test cycles as specified by the handoff.
+
+## Next action
+Test Agent independently reruns the focused Edit/SetCompleted tests and full race suite without editing tests; Senior reviews that evidence.
