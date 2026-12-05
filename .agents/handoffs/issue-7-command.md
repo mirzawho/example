@@ -10,3 +10,22 @@ Issue #5's legacy command test expects bare GET `/mcp` 501 because the handler w
 
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; not RED. Test Agent implements assertions and specifically approved legacy expectation update; records actual RED; Senior verifies before Developer wires `mcpapi.New` in `cmd/example` without modifying shared server.go or tests. Independent GREEN and race suite follow.
+
+## Test Agent RED evidence
+Implemented the executable test by building and launching the real `cmd/example` binary, connecting with official Go SDK v1.9.0 `mcp.Client` and `StreamableClientTransport` at `/mcp`, checking the six-tool inventory and catalog descriptions, calling create/list/edit/completion/delete, then stopping and restarting the command on the same data file. It checks that delete returns a tombstone, the restarted MCP client sees an empty live list, and storage retains the tombstone. No product code was changed.
+
+Applied only the Senior-approved legacy expectation update in `TestCommandStartsServerAndReportsConfigurationErrors`: bare `GET /mcp` now expects 400, matching the Streamable HTTP SDK's real stateful transport response when GET lacks the required `Accept: text/event-stream`; a bare GET is not protocol initialization. Existing REST, unknown-route and configuration assertions were preserved.
+
+Focused command: `go test ./internal/server -run '^(TestCommandStartsServerAndReportsConfigurationErrors|TestCommandServesMCPAndPersistsTasksAcrossRestart)$' -count=1 -v`
+
+The test files compiled and the command binary built. Actual failures:
+
+```text
+TestCommandStartsServerAndReportsConfigurationErrors:
+  GET /mcp status = 501, want 400
+TestCommandServesMCPAndPersistsTasksAcrossRestart:
+  connect official client to executable MCP endpoint: calling "initialize": sending "initialize": Not Implemented
+FAIL github.com/mirzawho/example/internal/server
+```
+
+This is behavioral RED: the executable still passes a nil MCP factory and serves the 501 placeholder. The official-client test stops at initialization, so discovery, task tool calls, process restart, and persistence assertions are not reached. The only test-contract adjustment is the approved bare-GET expectation above. `gofmt` and `git diff --check` completed successfully.

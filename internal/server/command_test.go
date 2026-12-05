@@ -2,18 +2,21 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mirzawho/example/internal/domain"
 	"github.com/mirzawho/example/internal/storage"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type commandTaskEnvelope struct {
@@ -108,7 +111,7 @@ func TestCommandStartsServerAndReportsConfigurationErrors(t *testing.T) {
 		path string
 		want int
 	}{
-		{path: "/mcp", want: http.StatusNotImplemented},
+		{path: "/mcp", want: http.StatusBadRequest},
 		{path: "/unknown", want: http.StatusNotFound},
 	} {
 		response, err := client.Get(baseURL + route.path)
@@ -336,6 +339,179 @@ func assertCommandJSON(t *testing.T, response *http.Response) {
 //
 // The real command exposes Streamable HTTP MCP to the official client and persists task changes across process restart.
 func TestCommandServesMCPAndPersistsTasksAcrossRestart(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	binary := buildCommandBinary(t)
+	dataPath := filepath.Join(t.TempDir(), "tasks.json")
+	baseURL, stop := startCommandProcess(t, binary, dataPath)
+	client := &http.Client{Timeout: 2 * time.Second}
+	session, ctx, cancel := connectCommandMCP(t, client, baseURL)
+	defer func() {
+		_ = session.Close()
+		cancel()
+	}()
+
+	listed, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatalf("list tools from command: %v", err)
+	}
+	expectedNames := []string{"catalog", "create_task", "list_tasks", "delete_task", "edit_task", "set_task_completed"}
+	toolsByName := make(map[string]*mcp.Tool, len(listed.Tools))
+	for _, tool := range listed.Tools {
+		toolsByName[tool.Name] = tool
+	}
+	if len(toolsByName) != len(expectedNames) {
+		t.Fatalf("command tools = %v, want exactly %v", commandMCPToolNames(toolsByName), expectedNames)
+	}
+	for _, name := range expectedNames {
+		tool := toolsByName[name]
+		if tool == nil || strings.TrimSpace(tool.Description) == "" {
+			t.Fatalf("command did not advertise useful %q tool", name)
+		}
+	}
+
+	catalog := callCommandMCP(t, ctx, session, "catalog", map[string]any{})
+	catalogText := commandMCPText(catalog)
+	for _, name := range expectedNames {
+		if !strings.Contains(catalogText, name) || !strings.Contains(catalogText, toolsByName[name].Description) {
+			t.Errorf("catalog does not include %s and its description: %q", name, catalogText)
+		}
+	}
+
+	createdResult := callCommandMCP(t, ctx, session, "create_task", map[string]any{"text": "created through executable MCP"})
+	var created commandTaskEnvelope
+	decodeCommandMCP(t, "create_task", createdResult.StructuredContent, &created)
+	if created.Data.ID != 1 || created.Data.Text != "created through executable MCP" || created.Data.Completed || created.Data.Deleted {
+		t.Fatalf("create_task returned %#v, want initial live task", created.Data)
+	}
+	if created.Data.CompletedAt != nil || created.Data.CreatedAt.IsZero() || created.Data.CreatedAt.Location() != time.UTC {
+		t.Errorf("create_task timestamps/state = (%s, %v), want UTC CreatedAt and nil CompletedAt", created.Data.CreatedAt, created.Data.CompletedAt)
+	}
+
+	listResult := callCommandMCP(t, ctx, session, "list_tasks", map[string]any{})
+	var listedTasks commandListEnvelope
+	decodeCommandMCP(t, "list_tasks", listResult.StructuredContent, &listedTasks)
+	if len(listedTasks.Data) != 1 || listedTasks.Data[0].ID != created.Data.ID || listedTasks.Pagination.Count != 1 {
+		t.Errorf("list_tasks after create = %#v, want task 1 and count 1", listedTasks)
+	}
+
+	editResult := callCommandMCP(t, ctx, session, "edit_task", map[string]any{"id": 1, "text": "edited through executable MCP"})
+	var edited commandTaskEnvelope
+	decodeCommandMCP(t, "edit_task", editResult.StructuredContent, &edited)
+	if edited.Data.ID != 1 || edited.Data.Text != "edited through executable MCP" || edited.Data.Completed {
+		t.Errorf("edit_task returned %#v, want updated incomplete task", edited.Data)
+	}
+
+	completedResult := callCommandMCP(t, ctx, session, "set_task_completed", map[string]any{"id": 1, "completed": true})
+	var completed commandTaskEnvelope
+	decodeCommandMCP(t, "set_task_completed", completedResult.StructuredContent, &completed)
+	if !completed.Data.Completed || completed.Data.CompletedAt == nil || completed.Data.CompletedAt.Before(completed.Data.CreatedAt) {
+		t.Errorf("set_task_completed returned %#v, want completed task with timestamp", completed.Data)
+	}
+
+	deletedResult := callCommandMCP(t, ctx, session, "delete_task", map[string]any{"id": 1})
+	var deleted commandTaskEnvelope
+	decodeCommandMCP(t, "delete_task", deletedResult.StructuredContent, &deleted)
+	if deleted.Data.ID != 1 || deleted.Data.Text != "edited through executable MCP" || !deleted.Data.Completed || !deleted.Data.Deleted || deleted.Data.DeletedAt == nil {
+		t.Errorf("delete_task returned %#v, want retained deleted task", deleted.Data)
+	}
+
+	afterDeleteResult := callCommandMCP(t, ctx, session, "list_tasks", map[string]any{})
+	var afterDelete commandListEnvelope
+	decodeCommandMCP(t, "list_tasks after delete", afterDeleteResult.StructuredContent, &afterDelete)
+	if len(afterDelete.Data) != 0 || afterDelete.Pagination.Count != 0 {
+		t.Errorf("list_tasks after delete = %#v, want empty list/count", afterDelete)
+	}
+
+	if err := session.Close(); err != nil {
+		t.Fatalf("close MCP session before restart: %v", err)
+	}
+	cancel()
+	stop()
+
+	baseURL, stop = startCommandProcess(t, binary, dataPath)
+	defer stop()
+	session, ctx, cancel = connectCommandMCP(t, client, baseURL)
+	defer func() {
+		_ = session.Close()
+		cancel()
+	}()
+	restartedResult := callCommandMCP(t, ctx, session, "list_tasks", map[string]any{})
+	var afterRestart commandListEnvelope
+	decodeCommandMCP(t, "list_tasks after restart", restartedResult.StructuredContent, &afterRestart)
+	if len(afterRestart.Data) != 0 || afterRestart.Pagination.Count != 0 {
+		t.Errorf("list_tasks after restart = %#v, want empty live list", afterRestart)
+	}
+
+	reopened, err := storage.Open(dataPath)
+	if err != nil {
+		t.Fatalf("open task store after restart: %v", err)
+	}
+	snapshot, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read task store after restart: %v", err)
+	}
+	if len(snapshot.Tasks) != 1 || snapshot.NextID != 2 {
+		t.Fatalf("persisted snapshot = %#v, want one retained tombstone and next ID 2", snapshot)
+	}
+	persisted := snapshot.Tasks[0]
+	if persisted.ID != 1 || persisted.Text != deleted.Data.Text || !persisted.Completed || !persisted.Deleted || persisted.CompletedAt == nil || persisted.DeletedAt == nil {
+		t.Errorf("persisted task after restart = %#v, want deleted task returned before restart", persisted)
+	}
+}
+
+func connectCommandMCP(t *testing.T, client *http.Client, baseURL string) (*mcp.ClientSession, context.Context, context.CancelFunc) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	clientSDK := mcp.NewClient(&mcp.Implementation{Name: "example-command-test", Version: "v1.0.0"}, nil)
+	transport := &mcp.StreamableClientTransport{Endpoint: baseURL + "/mcp", HTTPClient: client, DisableStandaloneSSE: true}
+	session, err := clientSDK.Connect(ctx, transport, nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("connect official client to executable MCP endpoint: %v", err)
+	}
+	return session, ctx, cancel
+}
+
+func callCommandMCP(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("call executable MCP tool %s: %v", name, err)
+	}
+	if result == nil || result.IsError {
+		t.Fatalf("call executable MCP tool %s returned error result: %#v", name, result)
+	}
+	return result
+}
+
+func decodeCommandMCP(t *testing.T, name string, raw any, target any) {
+	t.Helper()
+	if raw == nil {
+		t.Fatalf("%s result has no structured content", name)
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("marshal %s result: %v", name, err)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatalf("decode %s result %s: %v", name, data, err)
+	}
+}
+
+func commandMCPText(result *mcp.CallToolResult) string {
+	var output strings.Builder
+	for _, item := range result.Content {
+		if text, ok := item.(*mcp.TextContent); ok {
+			output.WriteString(text.Text)
+		}
+	}
+	return output.String()
+}
+
+func commandMCPToolNames(tools map[string]*mcp.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for name := range tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
