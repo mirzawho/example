@@ -43,3 +43,32 @@ Focused command: `go test -count=1 -run '^(TestRejectMalformedAndDuplicateRESTQu
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
 
 Next: Test Agent independently reruns the unchanged focused tests and full race suite. Senior's independent OpenAPI validator, vet and full suite remain separately tracked checks.
+
+## Independent Test Agent GREEN verification
+At `e12e497` (`Reject malformed and ambiguous REST inputs`), I made no test or product changes. Both commands passed.
+
+Focused command: `go test -count=1 -run '^(TestRejectMalformedAndDuplicateRESTQueries|TestRejectCaseVariantRESTBodyKeys)$' -v ./internal/api`
+
+```text
+TestRejectMalformedAndDuplicateRESTQueries: PASS
+  malformed completed value, malformed createdFrom value, malformed query key: PASS
+  duplicate createdFrom, createdTo, completed, page, perpage, unknown, and duplicates on POST/PATCH/DELETE: PASS
+  ordinary GET/POST/PATCH/DELETE query controls: PASS
+TestRejectCaseVariantRESTBodyKeys: PASS
+  all TEXT/Text/COMPLETED/Completed variants on POST/PATCH/completion: PASS
+  ordinary lowercase POST/PATCH/completion controls: PASS
+ok  github.com/mirzawho/example/internal/api  0.420s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.593s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/server   3.150s
+ok   github.com/mirzawho/example/internal/storage  4.496s
+ok   github.com/mirzawho/example/internal/task     5.856s
+```
+
+The focused strict-input tests and full race-enabled Go suite passed. The handoff's OpenAPI validator, vet and any separately requested full-project checks remain distinct validations.
