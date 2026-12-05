@@ -11,7 +11,26 @@ import (
 var (
 	// ErrNotFound is returned when a task ID is absent, invalid, or soft-deleted.
 	ErrNotFound = errors.New("task not found")
+	// ErrInvalidArgument is returned for invalid task operation parameters.
+	ErrInvalidArgument    = errors.New("invalid argument")
+	errListNotImplemented = errors.New("task list not implemented")
 )
+
+// Filter selects tasks by creation time and completion state.
+type Filter struct {
+	CreatedFrom *time.Time
+	CreatedTo   *time.Time
+	Completed   *bool
+}
+
+// Page contains a page of filtered tasks and its pagination metadata.
+type Page struct {
+	Tasks   []domain.Task
+	Page    int
+	PerPage int
+	HasNext bool
+	Count   int
+}
 
 // Service implements task operations using the shared storage store.
 type Service struct {
@@ -63,6 +82,12 @@ func (s *Service) Get(id int64) (domain.Task, error) {
 		}
 	}
 	return domain.Task{}, ErrNotFound
+}
+
+// List is not implemented yet; it returns an explicit error until task listing
+// is developed in its own TDD cycle.
+func (s *Service) List(filter Filter, page, perPage int) (Page, error) {
+	return Page{}, errListNotImplemented
 }
 
 // Edit updates a task's text and changes completion only when completed is nonnil.
