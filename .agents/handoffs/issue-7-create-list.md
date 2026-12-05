@@ -27,6 +27,34 @@ Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal
 
 Limitation: this handoff implements only the approved create/list cycle. Catalog lists the three tools registered so far; later MCP cycles add the remaining tools.
 
+## Independent Test Agent GREEN verification
+At `e4fa0e1` (`Implement MCP task creation and listing`), I made no test or product changes. Both commands passed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPCreateAndListTasksWithFilters$' -count=1 -v`
+
+```text
+TestMCPCreateAndListTasksWithFilters: PASS
+  true filter and inclusive date bounds: PASS
+  false filter: PASS
+  null filter disables completion filter: PASS
+  pagination first page and second page: PASS
+ok  github.com/mirzawho/example/internal/mcpapi  0.388s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.560s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/mcpapi   1.462s
+ok   github.com/mirzawho/example/internal/server   2.954s
+ok   github.com/mirzawho/example/internal/storage  4.441s
+ok   github.com/mirzawho/example/internal/task     5.796s
+```
+
+The focused official-client test passed its schema, create/default, persistence/reopen, catalog, date-boundary, filter and pagination assertions. The full race-enabled Go suite passed. Later MCP tools remain outside this cycle.
+
 ## Test Agent RED evidence
 Implemented the test with the official Go SDK v1.9.0 client and `StreamableClientTransport` over a real `httptest.Server` backed by a temporary file Store and Task Service. It checks `tools/list` schemas and descriptions, exact text/empty-text creates and completion defaults, persistence after reopen, catalog descriptions, date-boundary and completion filters, and pagination. No product implementation was changed.
 
