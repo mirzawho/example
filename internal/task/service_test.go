@@ -627,14 +627,215 @@ func TestTaskChangesSurviveProcessRestart(t *testing.T) {
 //
 // List applies optional completion and inclusive creation-time filters together, excludes deleted tasks and orders by ID.
 func TestListFiltersLiveTasksInclusivelyInIDOrder(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	time1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	time2 := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	time3 := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	fixture := domain.Snapshot{
+		Tasks: []domain.Task{
+			{ID: 4, Text: "four", Completed: true, CreatedAt: time3, CompletedAt: timePtr(time3.Add(time.Hour))},
+			{ID: 2, Text: "two", CreatedAt: time2},
+			{ID: 1, Text: "one", Completed: true, CreatedAt: time1, CompletedAt: timePtr(time1.Add(time.Hour))},
+			{ID: 3, Text: "deleted", Completed: true, CreatedAt: time2, CompletedAt: timePtr(time2.Add(time.Hour)), Deleted: true, DeletedAt: timePtr(time2.Add(2 * time.Hour))},
+		},
+		NextID: 5,
+	}
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	writeTaskListFixture(t, path, fixture)
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+
+	completedTrue := true
+	completedFalse := false
+	tests := []struct {
+		name    string
+		filter  task.Filter
+		wantIDs []int64
+	}{
+		{name: "all live tasks", wantIDs: []int64{1, 2, 4}},
+		{name: "completed true", filter: task.Filter{Completed: &completedTrue}, wantIDs: []int64{1, 4}},
+		{name: "completed false", filter: task.Filter{Completed: &completedFalse}, wantIDs: []int64{2}},
+		{name: "inclusive created from", filter: task.Filter{CreatedFrom: &time2}, wantIDs: []int64{2, 4}},
+		{name: "inclusive created to", filter: task.Filter{CreatedTo: &time2}, wantIDs: []int64{1, 2}},
+		{name: "combined inclusive range and completion", filter: task.Filter{CreatedFrom: &time2, CreatedTo: &time3, Completed: &completedTrue}, wantIDs: []int64{4}},
+		{name: "equal date bounds with deleted exclusion", filter: task.Filter{CreatedFrom: &time2, CreatedTo: &time2}, wantIDs: []int64{2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := service.List(tt.filter, 0, 0)
+			if err != nil {
+				t.Fatalf("List error: %v", err)
+			}
+			assertListPage(t, tt.name, got, tt.wantIDs, 1, 25, len(tt.wantIDs), false)
+		})
+	}
 }
 
 // TestListPaginatesFilteredResults describes: List paginates filtered results
 //
 // List applies page defaults and limits and returns total filtered count and has-next metadata safely.
 func TestListPaginatesFilteredResults(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	tasks := make([]domain.Task, 0, 32)
+	for id := int64(1); id <= 30; id++ {
+		completedAt := base.Add(time.Hour)
+		tasks = append(tasks, domain.Task{
+			ID:          id,
+			Text:        fmt.Sprintf("task-%02d", id),
+			Completed:   true,
+			CreatedAt:   base,
+			CompletedAt: &completedAt,
+		})
+	}
+	tasks = append(tasks,
+		domain.Task{ID: 31, Text: "deleted matching task", Completed: true, CreatedAt: base, CompletedAt: timePtr(base.Add(time.Hour)), Deleted: true, DeletedAt: timePtr(base.Add(2 * time.Hour))},
+		domain.Task{ID: 32, Text: "live nonmatching task", CreatedAt: base},
+	)
+	fixture := domain.Snapshot{Tasks: tasks, NextID: 33}
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	writeTaskListFixture(t, path, fixture)
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+	completed := true
+	filter := task.Filter{Completed: &completed}
+	allIDs := int64Range(1, 30)
+
+	first, err := service.List(filter, 0, 0)
+	if err != nil {
+		t.Fatalf("List default page: %v", err)
+	}
+	assertListPage(t, "default page", first, int64Range(1, 25), 1, 25, 30, true)
+
+	middle, err := service.List(filter, 2, 12)
+	if err != nil {
+		t.Fatalf("List middle page: %v", err)
+	}
+	assertListPage(t, "middle page", middle, int64Range(13, 24), 2, 12, 30, true)
+
+	last, err := service.List(filter, 3, 12)
+	if err != nil {
+		t.Fatalf("List last page: %v", err)
+	}
+	assertListPage(t, "last page", last, int64Range(25, 30), 3, 12, 30, false)
+
+	outOfRange, err := service.List(filter, 4, 12)
+	if err != nil {
+		t.Fatalf("List out-of-range page: %v", err)
+	}
+	assertListPage(t, "out-of-range page", outOfRange, []int64{}, 4, 12, 30, false)
+	if outOfRange.Tasks == nil {
+		t.Error("out-of-range Tasks = nil, want empty non-nil slice")
+	}
+
+	seen := make(map[int64]bool, len(allIDs))
+	for _, page := range []task.Page{first, middle, last} {
+		for _, listed := range page.Tasks {
+			if seen[listed.ID] {
+				t.Errorf("ID %d appeared on multiple pages", listed.ID)
+			}
+			seen[listed.ID] = true
+		}
+	}
+	if len(seen) != len(allIDs) {
+		t.Errorf("unique IDs across pages = %d, want %d", len(seen), len(allIDs))
+	}
+
+	hundred, err := service.List(filter, 1, 100)
+	if err != nil {
+		t.Fatalf("List perPage 100: %v", err)
+	}
+	assertListPage(t, "perPage 100", hundred, allIDs, 1, 100, 30, false)
+
+	equalBounds := task.Filter{Completed: &completed, CreatedFrom: &base, CreatedTo: &base}
+	equal, err := service.List(equalBounds, 0, 0)
+	if err != nil {
+		t.Fatalf("List equal date bounds: %v", err)
+	}
+	assertListPage(t, "equal date bounds", equal, allIDs, 1, 25, 30, true)
+
+	maxInt := int(^uint(0) >> 1)
+	maxPage, err := service.List(filter, maxInt, 12)
+	if err != nil {
+		t.Fatalf("List maximum int page: %v", err)
+	}
+	assertListPage(t, "maximum int page", maxPage, []int64{}, maxInt, 12, 30, false)
+	if maxPage.Tasks == nil {
+		t.Error("maximum int page Tasks = nil, want empty non-nil slice")
+	}
+
+	fromAfter := base.Add(time.Hour)
+	toBefore := base
+	invalid := []struct {
+		name   string
+		filter task.Filter
+		page   int
+		size   int
+	}{
+		{name: "negative page", filter: filter, page: -1, size: 10},
+		{name: "negative perPage", filter: filter, page: 1, size: -1},
+		{name: "perPage above max", filter: filter, page: 1, size: 101},
+		{name: "reversed dates", filter: task.Filter{CreatedFrom: &fromAfter, CreatedTo: &toBefore}, page: 1, size: 10},
+	}
+	for _, invalidCase := range invalid {
+		t.Run(invalidCase.name, func(t *testing.T) {
+			if _, err := service.List(invalidCase.filter, invalidCase.page, invalidCase.size); !errors.Is(err, task.ErrInvalidArgument) {
+				t.Errorf("List error = %v, want ErrInvalidArgument", err)
+			}
+		})
+	}
+}
+
+func writeTaskListFixture(t *testing.T, path string, snapshot domain.Snapshot) {
+	t.Helper()
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal task list fixture: %v", err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write task list fixture: %v", err)
+	}
+}
+
+func assertListPage(t *testing.T, label string, got task.Page, wantIDs []int64, wantPage, wantPerPage, wantCount int, wantHasNext bool) {
+	t.Helper()
+	if got.Page != wantPage || got.PerPage != wantPerPage {
+		t.Errorf("%s page metadata = (%d, %d), want (%d, %d)", label, got.Page, got.PerPage, wantPage, wantPerPage)
+	}
+	if got.Count != wantCount {
+		t.Errorf("%s Count = %d, want %d", label, got.Count, wantCount)
+	}
+	if got.HasNext != wantHasNext {
+		t.Errorf("%s HasNext = %t, want %t", label, got.HasNext, wantHasNext)
+	}
+	if got.Tasks == nil {
+		t.Errorf("%s Tasks = nil, want non-nil slice", label)
+	}
+	if len(got.Tasks) != len(wantIDs) {
+		t.Fatalf("%s task count = %d, want %d", label, len(got.Tasks), len(wantIDs))
+	}
+	for i, wantID := range wantIDs {
+		if got.Tasks[i].ID != wantID {
+			t.Errorf("%s task[%d] ID = %d, want %d", label, i, got.Tasks[i].ID, wantID)
+		}
+	}
+}
+
+func int64Range(first, last int64) []int64 {
+	if last < first {
+		return []int64{}
+	}
+	ids := make([]int64, 0, last-first+1)
+	for id := first; id <= last; id++ {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func timePtr(value time.Time) *time.Time {
+	return &value
 }

@@ -12,10 +12,16 @@ See `docs/architecture.md` Issue #4 for `Filter`, `Page`, `List`, `ErrInvalidArg
 `TestListPaginatesFilteredResults`: fixture >25 live items and deleted or nonmatching items; zero defaults return page 1/perPage 25; explicit small pages cover first/middle/last/out-of-range, correct total count before pagination, hasNext, no duplicates, and empty nonnil slice; verify perPage 100 allowed, negative page/perPage and perPage>100 and reversed dates yield `errors.Is(err, task.ErrInvalidArgument)`; max-int page returns empty without overflow or panic. Test valid equal date bounds separately. Verify storage errors in a later cycle.
 
 ## Current state
-Senior generated two placeholders using verified TestGen v0.1.0; they are not RED. Developer added compile-ready `Filter`, `Page`, `ErrInvalidArgument`, and `List` with an explicit unimplemented error and no list behavior. `internal/task/service_test.go` was not changed.
+Senior generated two placeholders using verified TestGen v0.1.0; they were not RED. Developer added compile-ready `Filter`, `Page`, `ErrInvalidArgument`, and `List` with an explicit unimplemented error and no list behavior. At that point, `internal/task/service_test.go` had not been changed; Test Agent has now replaced the scaffolds below.
+
+Test Agent replaced both scaffolds with real fixtures and assertions in `internal/task/service_test.go`. The filtering fixture is JSON-marshaled from a valid snapshot whose tasks are intentionally out of ID order, with deterministic timestamps, completed/incomplete states, and a deleted task. The pagination fixture includes 30 matching live tasks, a matching deleted task, and a live nonmatching task.
 
 ## Compile-ready API evidence
 Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/storage` and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
 
 ## Next action
-Test Agent implements assertions, reports actual behavioral RED (or honest pass), updates handoff and commits. Senior independently verifies any RED before Developer implements minimal behavior; preserve tests. Then Test Agent independently reruns focused and race regression tests.
+Focused command: `go test -count=1 -run '^Test(ListFiltersLiveTasksInclusivelyInIDOrder|ListPaginatesFilteredResults)$' -v ./internal/task`. It exited 1. All seven filtering subtests failed on their first `List` call with `task list not implemented`; the pagination test failed on its default-page call with the same error. These are behavioral failures from the deliberate implementation stub, not compilation errors or placeholder failures.
+
+The first pagination call fails fast, so explicit page slices and metadata, out-of-range empty slice, duplicate detection, `perPage=100`, equal-bound pagination, max-int overflow handling, and invalid-argument assertions did not run. Those remain assertions to verify after the Developer implements List. No product files were changed.
+
+Next: Senior independently reviews this RED before Developer implements the minimal List behavior; preserve tests. Then Test Agent independently reruns focused and race regression tests.
