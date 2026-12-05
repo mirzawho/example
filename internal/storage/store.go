@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/mirzawho/example/internal/domain"
 )
@@ -12,6 +13,7 @@ import (
 // Store holds the path to a persisted snapshot.
 type Store struct {
 	path string
+	mu   sync.Mutex
 }
 
 // Open prepares a store for the snapshot at path.
@@ -35,6 +37,12 @@ func Open(path string) (*Store, error) {
 
 // Read returns the snapshot currently stored at the store's path.
 func (s *Store) Read() (domain.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.readSnapshot()
+}
+
+func (s *Store) readSnapshot() (domain.Snapshot, error) {
 	data, err := os.ReadFile(s.path)
 	if err != nil {
 		return domain.Snapshot{}, err
@@ -49,7 +57,10 @@ func (s *Store) Read() (domain.Snapshot, error) {
 
 // Update applies change to an independent snapshot and atomically persists it.
 func (s *Store) Update(change func(*domain.Snapshot) error) error {
-	snapshot, err := s.Read()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	snapshot, err := s.readSnapshot()
 	if err != nil {
 		return err
 	}
