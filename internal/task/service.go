@@ -10,8 +10,7 @@ import (
 
 var (
 	// ErrNotFound is returned when a task ID is absent, invalid, or soft-deleted.
-	ErrNotFound          = errors.New("task not found")
-	errGetNotImplemented = errors.New("task get not implemented")
+	ErrNotFound = errors.New("task not found")
 )
 
 // Service implements task operations using the shared storage store.
@@ -49,10 +48,21 @@ func (s *Service) Create(text string, completed bool) (domain.Task, error) {
 	return created, nil
 }
 
-// Get is not implemented yet; it returns an explicit error until task lookup
-// is developed in its own TDD cycle.
+// Get returns a live task by ID.
 func (s *Service) Get(id int64) (domain.Task, error) {
-	return domain.Task{}, errGetNotImplemented
+	snapshot, err := s.store.Read()
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if id <= 0 {
+		return domain.Task{}, ErrNotFound
+	}
+	for _, task := range snapshot.Tasks {
+		if task.ID == id && !task.Deleted {
+			return task, nil
+		}
+	}
+	return domain.Task{}, ErrNotFound
 }
 
 // Edit updates a task's text and changes completion only when completed is nonnil.
