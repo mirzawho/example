@@ -24,4 +24,9 @@ Focused command: `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP
 
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
 
-Next: Test Agent independently reruns the unchanged focused mutation test and full race suite. Expanded invalid-input coverage remains a separate cycle.
+## Test Agent independent GREEN evidence
+Test Agent independently reran `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP$' -v ./internal/api`: exit 0; the approved mutation test passed without test or product edits.
+
+Test Agent independently ran `go test -race -count=1 ./...`: exit 0. `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+The independent test again verified text-only and explicit-completion PATCH behavior, true/false completion timestamps, soft-delete response and UTC timestamp, hidden list results, persisted tombstone after reopen, and 404 for repeated deletion. Expanded invalid-input coverage remains a separate cycle.
