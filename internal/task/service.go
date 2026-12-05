@@ -2,6 +2,7 @@ package task
 
 import (
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/mirzawho/example/internal/domain"
@@ -12,8 +13,7 @@ var (
 	// ErrNotFound is returned when a task ID is absent, invalid, or soft-deleted.
 	ErrNotFound = errors.New("task not found")
 	// ErrInvalidArgument is returned for invalid task operation parameters.
-	ErrInvalidArgument    = errors.New("invalid argument")
-	errListNotImplemented = errors.New("task list not implemented")
+	ErrInvalidArgument = errors.New("invalid argument")
 )
 
 // Filter selects tasks by creation time and completion state.
@@ -84,10 +84,67 @@ func (s *Service) Get(id int64) (domain.Task, error) {
 	return domain.Task{}, ErrNotFound
 }
 
-// List is not implemented yet; it returns an explicit error until task listing
-// is developed in its own TDD cycle.
+// List filters and paginates live tasks in ascending ID order.
 func (s *Service) List(filter Filter, page, perPage int) (Page, error) {
-	return Page{}, errListNotImplemented
+	if page < 0 || perPage < 0 || perPage > 100 {
+		return Page{}, ErrInvalidArgument
+	}
+	if filter.CreatedFrom != nil && filter.CreatedTo != nil && filter.CreatedFrom.After(*filter.CreatedTo) {
+		return Page{}, ErrInvalidArgument
+	}
+	if page == 0 {
+		page = 1
+	}
+	if perPage == 0 {
+		perPage = 25
+	}
+
+	snapshot, err := s.store.Read()
+	if err != nil {
+		return Page{}, err
+	}
+
+	tasks := make([]domain.Task, 0, len(snapshot.Tasks))
+	for _, task := range snapshot.Tasks {
+		if task.Deleted {
+			continue
+		}
+		if filter.Completed != nil && task.Completed != *filter.Completed {
+			continue
+		}
+		if filter.CreatedFrom != nil && task.CreatedAt.Before(*filter.CreatedFrom) {
+			continue
+		}
+		if filter.CreatedTo != nil && task.CreatedAt.After(*filter.CreatedTo) {
+			continue
+		}
+		tasks = append(tasks, task)
+	}
+	sort.Slice(tasks, func(i, j int) bool {
+		return tasks[i].ID < tasks[j].ID
+	})
+
+	count := len(tasks)
+	pageIndex := page - 1
+	if pageIndex > count/perPage {
+		return Page{Tasks: []domain.Task{}, Page: page, PerPage: perPage, Count: count}, nil
+	}
+	start := pageIndex * perPage
+	if start >= count {
+		return Page{Tasks: []domain.Task{}, Page: page, PerPage: perPage, Count: count}, nil
+	}
+	end := count
+	if perPage < count-start {
+		end = start + perPage
+	}
+
+	return Page{
+		Tasks:   append([]domain.Task{}, tasks[start:end]...),
+		Page:    page,
+		PerPage: perPage,
+		HasNext: end < count,
+		Count:   count,
+	}, nil
 }
 
 // Edit updates a task's text and changes completion only when completed is nonnil.
