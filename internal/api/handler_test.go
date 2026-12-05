@@ -1028,3 +1028,11 @@ func assertOpenAPIOptionalMinimum(t *testing.T, label string, parameter map[stri
 		t.Errorf("%s minimum = %v, want %v", label, schema["minimum"], want)
 	}
 }
+
+// TestCompletionFilterAcceptsOnlyDocumentedValues describes: Completion filter accepts only documented values
+//
+// The completed query accepts only true, false, or null and OpenAPI describes these serialized values.
+func TestCompletionFilterAcceptsOnlyDocumentedValues(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
