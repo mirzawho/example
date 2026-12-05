@@ -73,6 +73,11 @@ type taskOutput struct {
 
 // New creates the MCP Streamable HTTP endpoint using the official MCP SDK.
 func New(service *task.Service) http.Handler {
+	return NewWithSessionTimeout(service, DefaultSessionTimeout)
+}
+
+// NewWithSessionTimeout creates the MCP endpoint with an idle-session timeout.
+func NewWithSessionTimeout(service *task.Service, timeout time.Duration) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "example", Version: "0.1.0"}, nil)
 	registerCatalog(server)
 
@@ -145,13 +150,7 @@ func New(service *task.Service) http.Handler {
 
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
-	}, nil)
-}
-
-// NewWithSessionTimeout is the configurable idle-session handler API.
-// It currently delegates to New; timeout enforcement is added in the behavior cycle.
-func NewWithSessionTimeout(service *task.Service, _ time.Duration) http.Handler {
-	return New(service)
+	}, &mcp.StreamableHTTPOptions{SessionTimeout: timeout})
 }
 
 func registerCatalog(server *mcp.Server) {

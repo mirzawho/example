@@ -12,14 +12,27 @@ Official SDK v1.9.0 `StreamableHTTPOptions.SessionTimeout` zero leaves idle sess
 `TestIdleMCPSessionsExpireWhileActiveSessionsPersist`: actual Streamable HTTP and official clients; configure short timeout (e.g. 300ms with generous bounded deadlines). Establish two independent sessions and verify active one survives beyond timeout through periodic successful official protocol calls, while the other sends no requests until past timeout and is then rejected as expired; ensure no periodic probes reset the idle session. Use bounded synchronization and deadline margins to reduce scheduling flakiness; don't sleep for production timeout. Verify the default constant is exactly 30 minutes and the real SDK path is used. Cleanup both sessions/server. Timeout behavior should be checked as session closure, not just tool error. Explain real-time limitations.
 
 ## State and next action
-Senior generated scaffold with verified TestGen v0.1.0; this is not RED. Developer adds only compile-ready `DefaultSessionTimeout` and `NewWithSessionTimeout` that currently delegates to existing `New` without enforcing timeout, no tests changed; Test Agent fills assertions and records behavioral RED. Senior verifies before Developer connects SDK SessionTimeout. Independent focused repeated race checks and full race suite after GREEN.
+Senior approved the behavioral RED at `f9010a9`. Developer connected the configured timeout to the SDK; Test Agent independently reruns unchanged tests next. Real-time timer tests have bounded scheduling limitations.
 
 ## Developer compile-surface evidence
-Added exported `DefaultSessionTimeout = 30 * time.Minute` and `NewWithSessionTimeout(*task.Service, time.Duration) http.Handler`. As scoped for this preparation step, the constructor delegates to `New` and ignores the duration; it does not yet configure SDK session expiry. Tests were not changed. The official SDK v1.9.0 `mcp/streamable.go` documents `StreamableHTTPOptions.SessionTimeout` and states that zero leaves idle sessions open indefinitely.
+At the compile-surface preparation stage, added exported `DefaultSessionTimeout = 30 * time.Minute` and `NewWithSessionTimeout(*task.Service, time.Duration) http.Handler`. The constructor initially delegated to `New` without configuring SDK expiry. Tests were not changed. The official SDK v1.9.0 `mcp/streamable.go` documents `StreamableHTTPOptions.SessionTimeout` and states that zero leaves idle sessions open indefinitely.
 
 Compile command: `go test -run '^$' ./...`
 
-Result: PASS for all packages; no tests were run. Next, Test Agent adds the short-timeout behavioral scenario and records RED before the implementation cycle.
+Result: PASS for all packages; no tests were run at that preparation stage. The Test Agent subsequently added the short-timeout scenario and its behavioral RED is recorded below.
+
+## Developer GREEN evidence
+`New` now delegates to `NewWithSessionTimeout(service, DefaultSessionTimeout)`. The configurable constructor passes the supplied duration directly to the official SDK's `StreamableHTTPOptions.SessionTimeout`. Tests were preserved.
+
+Focused stability command: `go test ./internal/mcpapi -run '^TestIdleMCPSessionsExpireWhileActiveSessionsPersist$' -count=2 -v`
+
+Result: PASS in both repetitions. The idle official client received `mcp.ErrSessionMissing` after expiry, the active client remained usable via periodic requests, and the test verified the 30-minute default.
+
+Full command: `go test -race -count=1 ./...`
+
+Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task`; `cmd/example` and `internal/domain` have no test files.
+
+Limitation: timeout validation uses real timers (600 ms in the focused scenario), so scheduling and runtime load can affect timing despite bounded client deadlines and repeated success.
 
 ## Test Agent RED evidence
 Implemented the test with two independent official SDK v1.9.0 Streamable HTTP sessions, pinning the client protocol to `2025-11-25` per the SDK's own `TestStreamableSessionTimeout` guidance. The idle session receives no requests for three times the configured 600 ms timeout. A second session sends successful `tools/list` requests every 150 ms for four timeout intervals, then receives one more successful request. The test checks the idle session specifically returns `mcp.ErrSessionMissing`, the SDK signal that the server has closed the session. The production default is asserted to equal 30 minutes. No product implementation was changed.
