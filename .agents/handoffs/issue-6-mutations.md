@@ -6,5 +6,12 @@ Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent
 ## Contract and scenario
 See `docs/product.md` HTTP contract. `TestEditCompleteAndDeleteTasksOverHTTP` uses a real Task SDK/Store and HTTP server. Create a task through POST, PATCH `/api/v1/tasks/{id}` with text and optional completed, verify 200 envelope and preserved values/transition timestamps. PATCH `/api/v1/tasks/{id}/completed` true/false, verify status, timestamp and unchanged text. DELETE returns 200 deleted task with UTC DeletedAt, preserves all other fields; GET list excludes deleted task and count adjusts, repeat deletion returns 404. Inspect actual stored tombstone and reopen store/new handler, verifying deleted item stays hidden and retained. Check JSON content type. Full invalid input and process-level wiring follow separately.
 
-## State and next action
-Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent fills assertions and records actual RED; Senior verifies before Developer minimum GREEN. Preserve approved tests; Test Agent independently reruns focused and race suite. Initial REST handler returns 501 on other paths, so no additional API surface stub is needed.
+## Prior state
+Senior generated scaffold using verified TestGen v0.1.0; it was not RED. Test Agent has filled the scenario in `internal/api/handler_test.go` without changing product code. The API handler supports create/list but does not yet route mutation endpoints.
+
+## Test Agent RED evidence
+Focused command: `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP$' -v ./internal/api`. Exit 1; the test was discovered and compiled. The initial POST create succeeded, then `PATCH /api/v1/tasks/1` returned 404 instead of the contract's 200, which is a behavioral failure from the missing mutation route, not a compile or placeholder failure.
+
+The focused run stopped at that first PATCH status assertion. Optional-completion preservation, `/completed` true/false transitions and timestamps, DELETE response/tombstone persistence, list exclusion, reopen, and repeated-delete 404 assertions are implemented but were not reached in this RED run. No product files were changed.
+
+Senior independently reviews this RED before minimum mutation implementation. Preserve approved tests; Test Agent independently reruns focused and race suite after GREEN. Invalid-input coverage remains a separate cycle.

@@ -244,6 +244,229 @@ func timePtr(value time.Time) *time.Time {
 //
 // PATCH edits text or completion and DELETE returns the soft-deleted task and hides it after restart.
 func TestEditCompleteAndDeleteTasksOverHTTP(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	server := httptest.NewServer(api.New(task.New(store)))
+	defer server.Close()
+	client := server.Client()
+	endpoint := server.URL + "/api/v1/tasks"
+
+	createResponse := doAPIRequest(t, client, http.MethodPost, endpoint, `{"text":"original text","completed":true}`)
+	if createResponse.StatusCode != http.StatusCreated {
+		createResponse.Body.Close()
+		t.Fatalf("POST task status = %d, want 201", createResponse.StatusCode)
+	}
+	assertJSONContentType(t, createResponse)
+	var createdEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(createResponse.Body).Decode(&createdEnvelope); err != nil {
+		createResponse.Body.Close()
+		t.Fatalf("decode POST response: %v", err)
+	}
+	createResponse.Body.Close()
+	created := createdEnvelope.Data
+	if created.ID != 1 || created.Text != "original text" || !created.Completed || created.Deleted || created.DeletedAt != nil {
+		t.Fatalf("created task = %#v, want initial completed task ID 1", created)
+	}
+	if created.CompletedAt == nil || !created.CompletedAt.Equal(created.CreatedAt) {
+		t.Fatalf("created CompletedAt = %v, want CreatedAt %s", created.CompletedAt, created.CreatedAt)
+	}
+
+	patchResponse := doAPIRequest(t, client, http.MethodPatch, endpoint+"/1", `{"text":"  revised text  "}`)
+	if patchResponse.StatusCode != http.StatusOK {
+		patchResponse.Body.Close()
+		t.Fatalf("PATCH task status = %d, want 200", patchResponse.StatusCode)
+	}
+	assertJSONContentType(t, patchResponse)
+	var editedEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(patchResponse.Body).Decode(&editedEnvelope); err != nil {
+		patchResponse.Body.Close()
+		t.Fatalf("decode PATCH response: %v", err)
+	}
+	patchResponse.Body.Close()
+	edited := editedEnvelope.Data
+	wantEdited := created
+	wantEdited.Text = "  revised text  "
+	assertAPITaskEqual(t, "PATCH text only", edited, wantEdited)
+
+	completedResponse := doAPIRequest(t, client, http.MethodPatch, endpoint+"/1/completed", `{"completed":false}`)
+	if completedResponse.StatusCode != http.StatusOK {
+		completedResponse.Body.Close()
+		t.Fatalf("PATCH completed false status = %d, want 200", completedResponse.StatusCode)
+	}
+	assertJSONContentType(t, completedResponse)
+	var incompleteEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(completedResponse.Body).Decode(&incompleteEnvelope); err != nil {
+		completedResponse.Body.Close()
+		t.Fatalf("decode PATCH completed false response: %v", err)
+	}
+	completedResponse.Body.Close()
+	incomplete := incompleteEnvelope.Data
+	wantIncomplete := edited
+	wantIncomplete.Completed = false
+	wantIncomplete.CompletedAt = nil
+	assertAPITaskEqual(t, "PATCH completed false", incomplete, wantIncomplete)
+
+	completedBefore := time.Now().UTC()
+	completedResponse = doAPIRequest(t, client, http.MethodPatch, endpoint+"/1/completed", `{"completed":true}`)
+	completedAfter := time.Now().UTC()
+	if completedResponse.StatusCode != http.StatusOK {
+		completedResponse.Body.Close()
+		t.Fatalf("PATCH completed true status = %d, want 200", completedResponse.StatusCode)
+	}
+	assertJSONContentType(t, completedResponse)
+	var completedEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(completedResponse.Body).Decode(&completedEnvelope); err != nil {
+		completedResponse.Body.Close()
+		t.Fatalf("decode PATCH completed true response: %v", err)
+	}
+	completedResponse.Body.Close()
+	completed := completedEnvelope.Data
+	if completed.ID != created.ID || completed.Text != edited.Text || !completed.Completed || !completed.CreatedAt.Equal(created.CreatedAt) {
+		t.Errorf("PATCH completed true task = %#v, want ID/text/CreatedAt preserved and completed", completed)
+	}
+	if completed.CompletedAt == nil {
+		t.Fatal("PATCH completed true CompletedAt = nil, want transition timestamp")
+	}
+	assertAPITimeWithin(t, "PATCH completed true timestamp", *completed.CompletedAt, completedBefore, completedAfter)
+	if completed.Deleted || completed.DeletedAt != nil {
+		t.Errorf("PATCH completed true deletion fields = (%t, %v), want (false, nil)", completed.Deleted, completed.DeletedAt)
+	}
+
+	finalPatchResponse := doAPIRequest(t, client, http.MethodPatch, endpoint+"/1", `{"text":"final text","completed":false}`)
+	if finalPatchResponse.StatusCode != http.StatusOK {
+		finalPatchResponse.Body.Close()
+		t.Fatalf("PATCH explicit completed false status = %d, want 200", finalPatchResponse.StatusCode)
+	}
+	assertJSONContentType(t, finalPatchResponse)
+	var finalPatchEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(finalPatchResponse.Body).Decode(&finalPatchEnvelope); err != nil {
+		finalPatchResponse.Body.Close()
+		t.Fatalf("decode PATCH explicit completed false response: %v", err)
+	}
+	finalPatchResponse.Body.Close()
+	finalPatch := finalPatchEnvelope.Data
+	wantFinalPatch := completed
+	wantFinalPatch.Text = "final text"
+	wantFinalPatch.Completed = false
+	wantFinalPatch.CompletedAt = nil
+	assertAPITaskEqual(t, "PATCH explicit completed false", finalPatch, wantFinalPatch)
+
+	deleteBefore := time.Now().UTC()
+	deleteResponse := doAPIRequest(t, client, http.MethodDelete, endpoint+"/1", "")
+	deleteAfter := time.Now().UTC()
+	if deleteResponse.StatusCode != http.StatusOK {
+		deleteResponse.Body.Close()
+		t.Fatalf("DELETE task status = %d, want 200", deleteResponse.StatusCode)
+	}
+	assertJSONContentType(t, deleteResponse)
+	var deletedEnvelope apiTaskEnvelope
+	if err := json.NewDecoder(deleteResponse.Body).Decode(&deletedEnvelope); err != nil {
+		deleteResponse.Body.Close()
+		t.Fatalf("decode DELETE response: %v", err)
+	}
+	deleteResponse.Body.Close()
+	deleted := deletedEnvelope.Data
+	wantDeleted := finalPatch
+	wantDeleted.Deleted = true
+	wantDeleted.DeletedAt = deleted.DeletedAt
+	assertAPITaskEqual(t, "DELETE result", deleted, wantDeleted)
+	if deleted.DeletedAt == nil {
+		t.Fatal("DELETE DeletedAt = nil, want deletion timestamp")
+	}
+	assertAPITimeWithin(t, "DELETE timestamp", *deleted.DeletedAt, deleteBefore, deleteAfter)
+
+	listResponse := doAPIRequest(t, client, http.MethodGet, endpoint, "")
+	if listResponse.StatusCode != http.StatusOK {
+		listResponse.Body.Close()
+		t.Fatalf("GET tasks after delete status = %d, want 200", listResponse.StatusCode)
+	}
+	var listEnvelope apiListEnvelope
+	if err := json.NewDecoder(listResponse.Body).Decode(&listEnvelope); err != nil {
+		listResponse.Body.Close()
+		t.Fatalf("decode GET after delete response: %v", err)
+	}
+	listResponse.Body.Close()
+	assertAPITaskIDs(t, "GET after delete", listEnvelope.Data, []int64{})
+	if listEnvelope.Pagination.Count != 0 || listEnvelope.Pagination.Page != 1 || listEnvelope.Pagination.PerPage != 25 || listEnvelope.Pagination.HasNext {
+		t.Errorf("GET after delete pagination = %#v, want empty default page", listEnvelope.Pagination)
+	}
+
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read tombstone from store: %v", err)
+	}
+	if len(snapshot.Tasks) != 1 || snapshot.NextID != 2 {
+		t.Fatalf("stored snapshot after delete = %#v, want one tombstone and NextID 2", snapshot)
+	}
+	assertAPITaskEqual(t, "stored tombstone", snapshot.Tasks[0], deleted)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	reopenedSnapshot, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened task store: %v", err)
+	}
+	if len(reopenedSnapshot.Tasks) != 1 || reopenedSnapshot.NextID != 2 {
+		t.Fatalf("reopened snapshot = %#v, want retained tombstone and NextID 2", reopenedSnapshot)
+	}
+	assertAPITaskEqual(t, "reopened tombstone", reopenedSnapshot.Tasks[0], deleted)
+	reopenedServer := httptest.NewServer(api.New(task.New(reopened)))
+	defer reopenedServer.Close()
+	reopenedListResponse := doAPIRequest(t, reopenedServer.Client(), http.MethodGet, reopenedServer.URL+"/api/v1/tasks", "")
+	if reopenedListResponse.StatusCode != http.StatusOK {
+		reopenedListResponse.Body.Close()
+		t.Fatalf("GET after reopen status = %d, want 200", reopenedListResponse.StatusCode)
+	}
+	var reopenedList apiListEnvelope
+	if err := json.NewDecoder(reopenedListResponse.Body).Decode(&reopenedList); err != nil {
+		reopenedListResponse.Body.Close()
+		t.Fatalf("decode GET after reopen: %v", err)
+	}
+	reopenedListResponse.Body.Close()
+	assertAPITaskIDs(t, "GET after reopen", reopenedList.Data, []int64{})
+	if reopenedList.Pagination.Count != 0 {
+		t.Errorf("GET after reopen Count = %d, want 0", reopenedList.Pagination.Count)
+	}
+
+	repeatDelete := doAPIRequest(t, client, http.MethodDelete, endpoint+"/1", "")
+	if repeatDelete.StatusCode != http.StatusNotFound {
+		repeatDelete.Body.Close()
+		t.Errorf("repeat DELETE status = %d, want 404", repeatDelete.StatusCode)
+	}
+	assertJSONContentType(t, repeatDelete)
+	repeatDelete.Body.Close()
+}
+
+func assertAPITaskEqual(t *testing.T, label string, got, want domain.Task) {
+	t.Helper()
+	if got.ID != want.ID || got.Text != want.Text || got.Completed != want.Completed {
+		t.Errorf("%s identity/state = (%d, %q, %t), want (%d, %q, %t)", label, got.ID, got.Text, got.Completed, want.ID, want.Text, want.Completed)
+	}
+	if !got.CreatedAt.Equal(want.CreatedAt) {
+		t.Errorf("%s CreatedAt = %s, want %s", label, got.CreatedAt, want.CreatedAt)
+	}
+	if (got.CompletedAt == nil) != (want.CompletedAt == nil) || got.CompletedAt != nil && !got.CompletedAt.Equal(*want.CompletedAt) {
+		t.Errorf("%s CompletedAt = %v, want %v", label, got.CompletedAt, want.CompletedAt)
+	}
+	if got.Deleted != want.Deleted {
+		t.Errorf("%s Deleted = %t, want %t", label, got.Deleted, want.Deleted)
+	}
+	if (got.DeletedAt == nil) != (want.DeletedAt == nil) || got.DeletedAt != nil && !got.DeletedAt.Equal(*want.DeletedAt) {
+		t.Errorf("%s DeletedAt = %v, want %v", label, got.DeletedAt, want.DeletedAt)
+	}
+}
+
+func assertAPITimeWithin(t *testing.T, label string, got, before, after time.Time) {
+	t.Helper()
+	if got.Location() != time.UTC {
+		t.Errorf("%s location = %s, want UTC", label, got.Location())
+	}
+	if got.Before(before) || got.After(after) {
+		t.Errorf("%s = %s, want within [%s, %s]", label, got, before, after)
+	}
 }
