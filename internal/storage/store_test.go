@@ -137,3 +137,19 @@ func TestOpenCreatesMissingSnapshot(t *testing.T) {
 	}
 	checkEmptySnapshot("read after reopening", afterRestart)
 }
+
+// TestUpdatePersistsSnapshotAcrossReopen describes: Update persists snapshot across reopen
+//
+// Update writes a changed snapshot and reopening the store returns the committed state.
+func TestUpdatePersistsSnapshotAcrossReopen(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestUpdateCallbackErrorPreservesSnapshot describes: Update callback error preserves snapshot
+//
+// When the update callback returns an error the previous snapshot and file bytes remain unchanged.
+func TestUpdateCallbackErrorPreservesSnapshot(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
