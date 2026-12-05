@@ -12,3 +12,17 @@ Both tests use bounded readiness/deadline and cleanup of child processes and cli
 
 ## State and next action
 Senior generated two placeholders with verified TestGen v0.1.0; placeholders are not RED. Test Agent implements assertions and runs focused tests. If an integration scenario passes initially, report the actual GREEN; do not manufacture RED. If failure is a real product defect, Senior independently verifies before Developer fixes without weakening tests. Test Agent independently reruns after fixes; Senior and separate reviewer inspect final evidence.
+
+## Test Agent execution evidence
+
+Implemented both scaffolded integration tests using the real `cmd/example` executable. The lifecycle test builds and launches the binary with a temporary JSON path and released loopback port, connects using the official MCP Go SDK client over `/mcp`, verifies all six advertised tools and catalog descriptions, and exercises REST-to-MCP and MCP-to-REST creation/mutation. It checks inclusive created-time bounds, completed filters, two-page pagination and metadata in both interfaces, a representative invalid REST body and missing-task MCP mutation without changed list count, soft deletion hidden from both lists and retained with `deletedAt` in the actual JSON snapshot, and restart persistence. After restarting the executable on the same file, both interfaces observe the live tasks; REST and MCP cannot mutate the tombstone, and a new REST task receives ID 5.
+
+The concurrency test builds the child with `go build -race`, connects 12 official MCP sessions, and issues 12 REST and 12 MCP creates concurrently. It checks every operation result, the unique sequential ID set, matching REST/MCP list contents and pagination, persisted snapshot count and `nextId`, and child stderr for `DATA RACE` diagnostics. It stops and reaps each child; readiness uses an 8-second bound and HTTP requests have bounded timeouts. The temporary-port reserve/release pattern has the known small bind race; it avoids a fixed port.
+
+Focused command:
+
+```text
+go test -race ./internal/integration -run '^(TestRESTAndMCPSharePersistedTaskLifecycle|TestRESTAndMCPConcurrentOperationsRemainConsistent)$' -count=1 -v
+```
+
+Result: PASS. Both tests passed. The normal executable lifecycle and process restart completed; the race-instrumented executable started, completed all 24 concurrent creates, retained consistent lists and snapshot state, and emitted no `DATA RACE` diagnostic. Race instrumentation was available and ran successfully. No product files were changed. This is actual GREEN evidence; no artificial RED is claimed.
