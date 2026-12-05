@@ -23,4 +23,13 @@ Focused command: `go test -count=1 -run '^Test(CommandStartsServerAndReportsConf
 
 The new test stops at the first POST, so subsequent edit, restart and persisted GET assertions were not reached. No product files were changed.
 
-Senior independently reviews this RED before `cmd/example` wires the already implemented API factory into the shared server. Preserve tests; Test Agent independently reruns focused and race suite afterward.
+## Developer GREEN evidence
+Developer wired `api.New` as the API factory passed to `server.New` in `cmd/example`. Shared `server.go` and tests were not changed. The executable now serves the REST API through the shared Task Service while the nil MCP factory continues to return temporary 501 responses.
+
+Focused command: `go test -count=1 -run '^Test(CommandStartsServerAndReportsConfigurationErrors|CommandExposesRESTAndPreservesTasksAcrossRestart)$' -v ./internal/server`. Exit 0; both approved command tests passed. They verified API GET/POST behavior, edits, process restart and persisted task/list metadata, while existing startup error handling and MCP 501 behavior remained intact.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+The restart test uses a loopback port selected by reserve/release, so its documented small bind race remains. REST is now wired in the executable; MCP remains unimplemented.
+
+Next: Test Agent independently reruns the unchanged focused command and full race suite.
