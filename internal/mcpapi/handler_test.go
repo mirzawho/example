@@ -1,8 +1,10 @@
 package mcpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"github.com/mirzawho/example/internal/mcpapi"
 	"github.com/mirzawho/example/internal/storage"
 	"github.com/mirzawho/example/internal/task"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -598,6 +601,224 @@ func mcpToolNames(tools map[string]*mcp.Tool) []string {
 //
 // The official MCP client receives standard errors for invalid arguments, missing tasks and storage failures without data mutation or internal detail leaks.
 func TestMCPValidatesToolInputAndReportsErrors(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	createdAt := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
+	deletedAt := createdAt.Add(2 * time.Hour)
+	writeMCPFixture(t, path, domain.Snapshot{
+		Tasks: []domain.Task{
+			{ID: 1, Text: "live task", CreatedAt: createdAt},
+			{ID: 2, Text: "deleted task", Completed: true, CreatedAt: createdAt, CompletedAt: timePtrMCP(createdAt.Add(time.Hour)), Deleted: true, DeletedAt: &deletedAt},
+		},
+		NextID: 3,
+	})
+	originalBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcpapi.New(task.New(store)))
+	httpServer := httptest.NewServer(mux)
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, nil)
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:             httpServer.URL + "/mcp",
+		HTTPClient:           httpServer.Client(),
+		DisableStandaloneSSE: true,
+	}
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatalf("connect official MCP client over Streamable HTTP: %v", err)
+	}
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Errorf("close MCP client session: %v", err)
+		}
+	}()
+
+	toolList, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatalf("list MCP tools before validation checks: %v", err)
+	}
+	available := map[string]bool{}
+	for _, tool := range toolList.Tools {
+		available[tool.Name] = true
+	}
+	for _, name := range []string{"create_task", "list_tasks", "edit_task", "set_task_completed", "delete_task"} {
+		if !available[name] {
+			t.Fatalf("cannot exercise validation for missing tool %q", name)
+		}
+	}
+
+	invalidMutations := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{name: "create missing text", tool: "create_task", args: map[string]any{}},
+		{name: "create text wrong type", tool: "create_task", args: map[string]any{"text": 7}},
+		{name: "create completed wrong type", tool: "create_task", args: map[string]any{"text": "new", "completed": "true"}},
+		{name: "edit missing id", tool: "edit_task", args: map[string]any{"text": "changed"}},
+		{name: "edit id wrong type", tool: "edit_task", args: map[string]any{"id": "1", "text": "changed"}},
+		{name: "edit id zero", tool: "edit_task", args: map[string]any{"id": 0, "text": "changed"}},
+		{name: "edit id negative", tool: "edit_task", args: map[string]any{"id": -1, "text": "changed"}},
+		{name: "edit missing text", tool: "edit_task", args: map[string]any{"id": 1}},
+		{name: "edit text wrong type", tool: "edit_task", args: map[string]any{"id": 1, "text": 7}},
+		{name: "edit completion wrong type", tool: "edit_task", args: map[string]any{"id": 1, "text": "changed", "completed": "true"}},
+		{name: "edit missing task", tool: "edit_task", args: map[string]any{"id": 99, "text": "changed"}},
+		{name: "edit deleted task", tool: "edit_task", args: map[string]any{"id": 2, "text": "changed"}},
+		{name: "set completion missing id", tool: "set_task_completed", args: map[string]any{"completed": true}},
+		{name: "set completion id wrong type", tool: "set_task_completed", args: map[string]any{"id": "1", "completed": true}},
+		{name: "set completion id zero", tool: "set_task_completed", args: map[string]any{"id": 0, "completed": true}},
+		{name: "set completion id negative", tool: "set_task_completed", args: map[string]any{"id": -1, "completed": true}},
+		{name: "set completion missing value", tool: "set_task_completed", args: map[string]any{"id": 1}},
+		{name: "set completion wrong type", tool: "set_task_completed", args: map[string]any{"id": 1, "completed": "yes"}},
+		{name: "set completion missing task", tool: "set_task_completed", args: map[string]any{"id": 99, "completed": true}},
+		{name: "set completion deleted task", tool: "set_task_completed", args: map[string]any{"id": 2, "completed": false}},
+		{name: "delete missing id", tool: "delete_task", args: map[string]any{}},
+		{name: "delete id wrong type", tool: "delete_task", args: map[string]any{"id": "1"}},
+		{name: "delete id zero", tool: "delete_task", args: map[string]any{"id": 0}},
+		{name: "delete id negative", tool: "delete_task", args: map[string]any{"id": -1}},
+		{name: "delete missing task", tool: "delete_task", args: map[string]any{"id": 99}},
+		{name: "delete deleted task", tool: "delete_task", args: map[string]any{"id": 2}},
+	}
+	for _, tc := range invalidMutations {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, originalBytes, 0o600); err != nil {
+				t.Fatalf("restore fixture before invalid call: %v", err)
+			}
+			expectMCPError(t, ctx, session, tc.tool, tc.args)
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read snapshot after invalid call: %v", err)
+			}
+			if !bytes.Equal(got, originalBytes) {
+				t.Errorf("invalid %s changed storage: before %q, after %q", tc.name, originalBytes, got)
+			}
+		})
+	}
+
+	invalidLists := []struct {
+		name string
+		args map[string]any
+	}{
+		{name: "list completed wrong type", args: map[string]any{"completed": "true"}},
+		{name: "list date wrong type", args: map[string]any{"createdFrom": 123}},
+		{name: "list invalid date", args: map[string]any{"createdFrom": "not-a-date"}},
+		{name: "list reversed date range", args: map[string]any{"createdFrom": "2025-03-02", "createdTo": "2025-03-01"}},
+		{name: "list page negative", args: map[string]any{"page": -1}},
+		{name: "list perpage wrong type", args: map[string]any{"perpage": "many"}},
+		{name: "list perpage negative", args: map[string]any{"perpage": -1}},
+		{name: "list perpage above limit", args: map[string]any{"perpage": 101}},
+	}
+	for _, tc := range invalidLists {
+		t.Run(tc.name, func(t *testing.T) {
+			expectMCPError(t, ctx, session, "list_tasks", tc.args)
+		})
+	}
+
+	validCreate := callMCPTool(t, ctx, session, "create_task", map[string]any{"text": "valid control"})
+	if validCreate != nil {
+		var envelope struct {
+			Data domain.Task `json:"data"`
+		}
+		decodeMCPStructured(t, "valid create control", validCreate.StructuredContent, &envelope)
+		if envelope.Data.ID != 3 || envelope.Data.Text != "valid control" {
+			t.Errorf("valid create control = %#v, want task 3 with expected text", envelope.Data)
+		}
+	}
+	validList := callMCPTool(t, ctx, session, "list_tasks", map[string]any{})
+	if validList != nil {
+		var envelope struct {
+			Data []domain.Task `json:"data"`
+		}
+		decodeMCPStructured(t, "valid list control", validList.StructuredContent, &envelope)
+		if len(envelope.Data) != 2 {
+			t.Errorf("valid list control returned %d tasks, want 2 live tasks", len(envelope.Data))
+		}
+	}
+
+	corrupt := []byte(`MCP_STORAGE_SECRET_MARKER`)
+	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
+		t.Fatalf("corrupt storage fixture: %v", err)
+	}
+	_, storageErr := store.Read()
+	if storageErr == nil {
+		t.Fatal("read corrupted storage error = nil, want concrete storage error")
+	}
+	corruptCalls := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{name: "corrupt create", tool: "create_task", args: map[string]any{"text": "must fail"}},
+		{name: "corrupt list", tool: "list_tasks", args: map[string]any{}},
+		{name: "corrupt edit", tool: "edit_task", args: map[string]any{"id": 1, "text": "must fail"}},
+		{name: "corrupt delete", tool: "delete_task", args: map[string]any{"id": 1}},
+		{name: "corrupt completion", tool: "set_task_completed", args: map[string]any{"id": 1, "completed": true}},
+	}
+	for _, tc := range corruptCalls {
+		t.Run(tc.name, func(t *testing.T) {
+			expectMCPErrorWithoutDetails(t, ctx, session, tc.tool, tc.args, storageErr.Error(), string(corrupt))
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read corrupt snapshot after call: %v", err)
+			}
+			if !bytes.Equal(got, corrupt) {
+				t.Errorf("storage changed after %s: before %q, after %q", tc.name, corrupt, got)
+			}
+		})
+	}
+}
+
+func expectMCPError(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	if err != nil {
+		var protocolErr *jsonrpc.Error
+		if !errors.As(err, &protocolErr) {
+			t.Errorf("%s invalid arguments returned non-protocol error %T: %v", name, err, err)
+		}
+		return
+	}
+	if result == nil {
+		t.Errorf("%s invalid arguments returned nil result and nil error", name)
+		return
+	}
+	if !result.IsError {
+		t.Errorf("%s invalid arguments returned success-shaped result: %#v", name, result.StructuredContent)
+	}
+}
+
+func expectMCPErrorWithoutDetails(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any, forbidden ...string) {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	var message string
+	if err != nil {
+		var protocolErr *jsonrpc.Error
+		if !errors.As(err, &protocolErr) {
+			t.Errorf("%s storage failure returned non-protocol error %T: %v", name, err, err)
+		}
+		message = err.Error()
+	} else if result == nil {
+		t.Errorf("%s storage failure returned nil result and nil error", name)
+	} else if !result.IsError {
+		t.Errorf("%s storage failure returned success-shaped result: %#v", name, result.StructuredContent)
+	} else {
+		message = mcpResultText(result)
+	}
+	if strings.TrimSpace(message) == "" {
+		t.Errorf("%s storage failure returned empty error", name)
+	}
+	for _, detail := range forbidden {
+		if detail != "" && strings.Contains(message, detail) {
+			t.Errorf("%s error leaked internal detail %q", name, detail)
+		}
+	}
 }
