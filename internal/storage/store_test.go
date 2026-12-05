@@ -266,3 +266,11 @@ func assertSnapshotEqual(t *testing.T, label string, got, want domain.Snapshot) 
 		t.Errorf("%s = %#v, want %#v", label, got, want)
 	}
 }
+
+// TestConcurrentUpdatesPreserveAllChanges describes: Concurrent updates preserve all changes
+//
+// Concurrent updates on one store instance do not lose increments and concurrent reads observe valid snapshots.
+func TestConcurrentUpdatesPreserveAllChanges(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
