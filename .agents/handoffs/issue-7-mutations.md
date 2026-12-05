@@ -10,3 +10,22 @@ Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent
 
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds assertions and reports actual RED; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. Catalog currently advertises only the first three tools and is not complete.
+
+## Test Agent RED evidence
+Implemented the scenario with the official Go SDK v1.9.0 client and `StreamableClientTransport` over a real `httptest.Server`, Task Service, and file-backed Store. The test checks the exact six-tool inventory, useful descriptions and argument schemas, catalog coverage, edit with and without completion, setting completion both ways, delete tombstone fields, list hiding deleted tasks, and persistence after reopen. No product code was changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPDiscoversAndExecutesAllTaskMutations$' -count=1 -v`
+
+The test compiled, connected with the official client, and was discovered. It failed behaviorally:
+
+```text
+tools/list names = [catalog create_task list_tasks], want exactly [catalog create_task list_tasks delete_task edit_task set_task_completed]
+tools/list did not advertise delete_task, edit_task, set_task_completed
+catalog result does not include delete_task, edit_task, set_task_completed
+edit_task, set_task_completed, and delete_task calls failed with unknown tool
+list_tasks returned 1 task after delete, want none; Count = 1, want 0
+reopened task remained original, incomplete, and not deleted; CompletedAt and DeletedAt were nil
+FAIL github.com/mirzawho/example/internal/mcpapi
+```
+
+This is behavioral RED: the server still registers only the first three tools, and the task remains unchanged. Since the three mutation tools are absent, their successful schemas and returned task/timestamp assertions are not reached; the list and persistence assertions independently confirm that the requested mutation did not occur. `gofmt` and `git diff --check` completed successfully.

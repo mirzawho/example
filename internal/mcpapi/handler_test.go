@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -409,6 +410,186 @@ func assertMCPCreatedTask(t *testing.T, got domain.Task, id int64, text string, 
 //
 // The official client discovers all six tools, verifies catalog descriptions and calls edit, completion and delete on real persisted tasks.
 func TestMCPDiscoversAndExecutesAllTaskMutations(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	createdAt := time.Date(2025, 2, 1, 10, 0, 0, 0, time.UTC)
+	writeMCPFixture(t, path, domain.Snapshot{
+		Tasks:  []domain.Task{{ID: 1, Text: "original task", CreatedAt: createdAt}},
+		NextID: 2,
+	})
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcpapi.New(task.New(store)))
+	httpServer := httptest.NewServer(mux)
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v1.0.0"}, nil)
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:             httpServer.URL + "/mcp",
+		HTTPClient:           httpServer.Client(),
+		DisableStandaloneSSE: true,
+	}
+	session, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatalf("connect official MCP client over Streamable HTTP: %v", err)
+	}
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Errorf("close MCP client session: %v", err)
+		}
+	}()
+
+	listed, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatalf("list MCP tools: %v", err)
+	}
+	expectedNames := []string{"catalog", "create_task", "list_tasks", "delete_task", "edit_task", "set_task_completed"}
+	toolsByName := make(map[string]*mcp.Tool, len(listed.Tools))
+	for _, tool := range listed.Tools {
+		toolsByName[tool.Name] = tool
+	}
+	if len(toolsByName) != len(expectedNames) {
+		t.Errorf("tools/list names = %v, want exactly %v", mcpToolNames(toolsByName), expectedNames)
+	}
+	for _, name := range expectedNames {
+		tool := toolsByName[name]
+		if tool == nil {
+			t.Errorf("tools/list did not advertise %q", name)
+			continue
+		}
+		if strings.TrimSpace(tool.Description) == "" {
+			t.Errorf("%s description is empty", name)
+		}
+		assertMCPObjectSchema(t, name, tool.InputSchema)
+	}
+	if tool := toolsByName["create_task"]; tool != nil {
+		assertMCPRequiredInput(t, "create_task", tool.InputSchema, "text")
+	}
+	for _, tc := range []struct {
+		name     string
+		required []string
+	}{
+		{name: "edit_task", required: []string{"id", "text"}},
+		{name: "set_task_completed", required: []string{"id", "completed"}},
+		{name: "delete_task", required: []string{"id"}},
+	} {
+		if tool := toolsByName[tc.name]; tool != nil {
+			for _, required := range tc.required {
+				assertMCPInputProperty(t, tc.name, tool.InputSchema, required)
+				assertMCPRequiredInput(t, tc.name, tool.InputSchema, required)
+			}
+		}
+	}
+	if tool := toolsByName["edit_task"]; tool != nil {
+		assertMCPInputProperty(t, "edit_task", tool.InputSchema, "completed")
+	}
+
+	catalog := callMCPTool(t, ctx, session, "catalog", map[string]any{})
+	if catalog != nil {
+		catalogText := mcpResultText(catalog)
+		for _, name := range expectedNames {
+			tool := toolsByName[name]
+			if !strings.Contains(catalogText, name) {
+				t.Errorf("catalog result does not include %s: %q", name, catalogText)
+			}
+			if tool != nil && (strings.TrimSpace(tool.Description) == "" || !strings.Contains(catalogText, tool.Description)) {
+				t.Errorf("catalog result does not include %s and its advertised description: %q", name, catalogText)
+			}
+		}
+	}
+
+	callTaskMutation := func(name string, arguments map[string]any, wantText string, wantCompleted, wantDeleted bool) *domain.Task {
+		t.Helper()
+		result := callMCPTool(t, ctx, session, name, arguments)
+		if result == nil {
+			return nil
+		}
+		var envelope struct {
+			Data domain.Task `json:"data"`
+		}
+		if !decodeMCPStructured(t, name, result.StructuredContent, &envelope) {
+			return nil
+		}
+		got := envelope.Data
+		if got.ID != 1 || got.Text != wantText || got.Completed != wantCompleted || got.Deleted != wantDeleted {
+			t.Errorf("%s task = (%d, %q, %t, %t), want (1, %q, %t, %t)", name, got.ID, got.Text, got.Completed, got.Deleted, wantText, wantCompleted, wantDeleted)
+		}
+		if !got.CreatedAt.Equal(createdAt) || got.CreatedAt.Location() != time.UTC {
+			t.Errorf("%s CreatedAt = %s (%s), want unchanged UTC %s", name, got.CreatedAt, got.CreatedAt.Location(), createdAt)
+		}
+		if wantCompleted {
+			if got.CompletedAt == nil || got.CompletedAt.Before(createdAt) || got.CompletedAt.Location() != time.UTC {
+				t.Errorf("%s CompletedAt = %v, want UTC time at or after CreatedAt", name, got.CompletedAt)
+			}
+		} else if got.CompletedAt != nil {
+			t.Errorf("%s CompletedAt = %s, want nil", name, *got.CompletedAt)
+		}
+		if wantDeleted {
+			if got.DeletedAt == nil || got.DeletedAt.Location() != time.UTC {
+				t.Errorf("%s DeletedAt = %v, want UTC timestamp", name, got.DeletedAt)
+			}
+		} else if got.DeletedAt != nil {
+			t.Errorf("%s DeletedAt = %s, want nil", name, *got.DeletedAt)
+		}
+		return &got
+	}
+
+	callTaskMutation("edit_task", map[string]any{"id": 1, "text": "edited without status"}, "edited without status", false, false)
+	callTaskMutation("edit_task", map[string]any{"id": 1, "text": "edited and completed", "completed": true}, "edited and completed", true, false)
+	callTaskMutation("set_task_completed", map[string]any{"id": 1, "completed": false}, "edited and completed", false, false)
+	callTaskMutation("set_task_completed", map[string]any{"id": 1, "completed": true}, "edited and completed", true, false)
+	callTaskMutation("delete_task", map[string]any{"id": 1}, "edited and completed", true, true)
+
+	listResult := callMCPTool(t, ctx, session, "list_tasks", map[string]any{})
+	if listResult != nil {
+		var envelope struct {
+			Data       []domain.Task `json:"data"`
+			Pagination struct {
+				Page    int  `json:"page"`
+				PerPage int  `json:"perpage"`
+				HasNext bool `json:"has_next"`
+				Count   int  `json:"count"`
+			} `json:"pagination"`
+		}
+		if decodeMCPStructured(t, "list_tasks after delete", listResult.StructuredContent, &envelope) {
+			if len(envelope.Data) != 0 {
+				t.Errorf("list_tasks returned %d tasks after deleting task 1, want none", len(envelope.Data))
+			}
+			if envelope.Pagination.Count != 0 {
+				t.Errorf("list_tasks Count after delete = %d, want 0", envelope.Pagination.Count)
+			}
+		}
+	}
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	persisted, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened snapshot: %v", err)
+	}
+	if len(persisted.Tasks) != 1 {
+		t.Fatalf("reopened snapshot has %d tasks, want retained tombstone", len(persisted.Tasks))
+	}
+	tombstone := persisted.Tasks[0]
+	if tombstone.ID != 1 || tombstone.Text != "edited and completed" || !tombstone.Completed || !tombstone.Deleted {
+		t.Errorf("reopened tombstone = %#v, want task 1 edited and completed then soft-deleted", tombstone)
+	}
+	if tombstone.CompletedAt == nil || tombstone.DeletedAt == nil {
+		t.Errorf("reopened tombstone timestamps = completed %v, deleted %v, want both present", tombstone.CompletedAt, tombstone.DeletedAt)
+	}
+}
+
+func mcpToolNames(tools map[string]*mcp.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for name := range tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
