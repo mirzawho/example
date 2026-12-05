@@ -151,3 +151,11 @@ func buildCommandBinary(t *testing.T) string {
 	}
 	return binary
 }
+
+// TestCommandExposesRESTAndPreservesTasksAcrossRestart describes: Command exposes REST and preserves tasks across restart
+//
+// The real command exposes the REST handler and persists changes across process restart while MCP remains unavailable.
+func TestCommandExposesRESTAndPreservesTasksAcrossRestart(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
