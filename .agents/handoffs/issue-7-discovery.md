@@ -10,4 +10,10 @@ Use official `github.com/modelcontextprotocol/go-sdk` stable release `v1.9.0` pi
 `TestMCPClientDiscoversCatalogOverHTTP`: real temp Store and Task Service, real httptest HTTP server exposing `/mcp`, official Go SDK client + StreamableClientTransport; initialize/connect succeeds and `tools/list` advertises catalog with useful nonempty description and object input schema. `tools/call` catalog returns successful MCP tool result with useful name/description for catalog, rather than a pretend HTTP endpoint. Reject protocol or tool errors; close session and server. Later tests cover complete final six-tool inventory.
 
 ## State and next action
-Senior generated placeholder with verified TestGen v0.1.0; this is not RED. Developer pins SDK v1.9.0 and adds only compile-ready `New(*task.Service) http.Handler` with explicit 501; no MCP behavior. Test Agent adds client assertions and records behavioral RED; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. Dependencies must be fetched through Go tooling and committed in go.mod/go.sum; if unavailable report blocker, not substitute fake SDK.
+Senior generated placeholder with verified TestGen v0.1.0; this is not RED. Developer pinned SDK v1.9.0 and added only compile-ready `New(*task.Service) http.Handler` with explicit 501; no MCP behavior or test changes.
+
+Dependency command: `go get github.com/modelcontextprotocol/go-sdk@v1.9.0`. Go tooling downloaded the requested release and recorded its module checksums in `go.sum`. Since the compile-only stub does not import the SDK package yet, the module requirement is marked indirect until a behavior cycle uses it.
+
+Compile command: `go test -run '^$' ./...`. Exit 0; `internal/mcpapi` and all project packages compiled with tests not run. This confirms compile readiness only, not behavioral RED or GREEN.
+
+Next: Test Agent adds the official client assertions and records behavioral RED; Senior verifies before Developer implements minimum protocol behavior. Preserve tests; Test Agent independently reruns focused and race suite. The future MCP behavior must use the pinned official SDK; no fake transport is permitted.
