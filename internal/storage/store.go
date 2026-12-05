@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/mirzawho/example/internal/domain"
 )
-
-var errUpdateNotImplemented = errors.New("storage update not implemented")
 
 // Store holds the path to a persisted snapshot.
 type Store struct {
@@ -48,8 +47,37 @@ func (s *Store) Read() (domain.Snapshot, error) {
 	return snapshot, nil
 }
 
-// Update is not implemented yet; it returns an explicit error until the
-// update behavior is developed in its own TDD cycle.
-func (s *Store) Update(func(*domain.Snapshot) error) error {
-	return errUpdateNotImplemented
+// Update applies change to an independent snapshot and atomically persists it.
+func (s *Store) Update(change func(*domain.Snapshot) error) error {
+	snapshot, err := s.Read()
+	if err != nil {
+		return err
+	}
+	if err := change(&snapshot); err != nil {
+		return err
+	}
+
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+
+	temp, err := os.CreateTemp(filepath.Dir(s.path), ".snapshot-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempPath := temp.Name()
+	defer os.Remove(tempPath)
+
+	if _, err := temp.Write(data); err != nil {
+		return errors.Join(err, temp.Close())
+	}
+	if err := temp.Sync(); err != nil {
+		return errors.Join(err, temp.Close())
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tempPath, s.path)
 }
