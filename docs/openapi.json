@@ -1,0 +1,303 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Todo List API",
+    "version": "1.0.0",
+    "description": "REST API for creating, listing, editing, completing, and deleting tasks. All task operations use the shared Task Service. JSON request property names are case-sensitive and must use the exact lowercase names in each schema. Across every route, malformed query percent-encoding and any repeated decoded query parameter name are rejected with 400; otherwise unrecognized query names are ignored."
+  },
+  "paths": {
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "listTasks",
+        "summary": "List tasks",
+        "description": "Returns live tasks ordered by ID. Date filters are inclusive. Page defaults to 1 and perpage defaults to 25. Query names must be unique; malformed percent-encoding is rejected with 400.",
+        "parameters": [
+          {
+            "name": "createdFrom",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower creation-time bound. Accepts RFC3339 date-time or YYYY-MM-DD, interpreted at UTC midnight.",
+            "schema": {
+              "type": "string",
+              "oneOf": [
+                { "type": "string", "format": "date-time" },
+                { "type": "string", "format": "date" }
+              ]
+            }
+          },
+          {
+            "name": "createdTo",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive upper creation-time bound. Accepts RFC3339 date-time or YYYY-MM-DD, interpreted at UTC midnight.",
+            "schema": {
+              "type": "string",
+              "oneOf": [
+                { "type": "string", "format": "date-time" },
+                { "type": "string", "format": "date" }
+              ]
+            }
+          },
+          {
+            "name": "completed",
+            "in": "query",
+            "required": false,
+            "description": "Filter by completion state. Omit the parameter or send the literal null to disable this filter.",
+            "schema": { "type": "string", "enum": ["true", "false", "null"] }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Positive, one-based page number.",
+            "schema": { "type": "integer", "minimum": 1, "default": 1 }
+          },
+          {
+            "name": "perpage",
+            "in": "query",
+            "required": false,
+            "description": "Positive page size, up to 100.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+          }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/TaskList" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createTask",
+        "summary": "Create a task",
+        "description": "Creates a task without trimming its text. If completed is omitted, it defaults to false. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
+        "requestBody": { "$ref": "#/components/requestBodies/CreateTask" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/TaskCreated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Positive task ID.",
+          "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      ],
+      "patch": {
+        "operationId": "editTask",
+        "summary": "Edit a task",
+        "description": "Updates task text and optionally its completion state. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
+        "requestBody": { "$ref": "#/components/requestBodies/EditTask" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/TaskUpdated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTask",
+        "summary": "Delete a task",
+        "description": "Soft-deletes a task and returns the retained tombstone. Query names must be unique and malformed percent-encoding is rejected.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/TaskUpdated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/completed": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Positive task ID.",
+          "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      ],
+      "patch": {
+        "operationId": "setTaskCompleted",
+        "summary": "Set task completion",
+        "description": "Sets a task's completion state. JSON property names are case-sensitive; query names must be unique and malformed percent-encoding is rejected.",
+        "requestBody": { "$ref": "#/components/requestBodies/SetTaskCompleted" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/TaskUpdated" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "requestBodies": {
+      "CreateTask": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/CreateTaskRequest" }
+          }
+        }
+      },
+      "EditTask": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/EditTaskRequest" }
+          }
+        }
+      },
+      "SetTaskCompleted": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/SetTaskCompletedRequest" }
+          }
+        }
+      }
+    },
+    "responses": {
+      "TaskList": {
+        "description": "Filtered page of live tasks.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/TaskListResponse" } }
+        }
+      },
+      "TaskCreated": {
+        "description": "Task created.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/TaskResponse" } }
+        }
+      },
+      "TaskUpdated": {
+        "description": "Task updated or soft-deleted.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/TaskResponse" } }
+        }
+      },
+      "BadRequest": {
+        "description": "Invalid request, query parameter, or task ID.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+        }
+      },
+      "NotFound": {
+        "description": "Task does not exist or is deleted.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+        }
+      },
+      "MethodNotAllowed": {
+        "description": "HTTP method is not allowed for this route.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+        }
+      },
+      "InternalError": {
+        "description": "Internal storage or server error. Internal details are not returned.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+        }
+      }
+    },
+    "schemas": {
+      "CreateTaskRequest": {
+        "type": "object",
+        "description": "Property names are case-sensitive and must be exactly text or completed.",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "description": "Task text, preserved exactly." },
+          "completed": { "type": "boolean", "default": false }
+        }
+      },
+      "EditTaskRequest": {
+        "type": "object",
+        "description": "Property names are case-sensitive and must be exactly text or completed.",
+        "additionalProperties": false,
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "description": "Replacement task text." },
+          "completed": { "type": "boolean", "description": "Optional completion state." }
+        }
+      },
+      "SetTaskCompletedRequest": {
+        "type": "object",
+        "description": "The property name is case-sensitive and must be exactly completed.",
+        "additionalProperties": false,
+        "required": ["completed"],
+        "properties": {
+          "completed": { "type": "boolean" }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "completed", "createdAt", "completedAt", "deleted", "deletedAt"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "text": { "type": "string" },
+          "completed": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "completedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "deleted": { "type": "boolean" },
+          "deletedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "TaskReference": {
+        "$ref": "#/components/schemas/Task"
+      },
+      "TaskResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data"],
+        "properties": {
+          "data": { "$ref": "#/components/schemas/TaskReference" }
+        }
+      },
+      "TaskListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "pagination"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TaskReference" }
+          },
+          "pagination": { "$ref": "#/components/schemas/Pagination" }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["page", "perpage", "has_next", "count"],
+        "properties": {
+          "page": { "type": "integer", "minimum": 1 },
+          "perpage": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "has_next": { "type": "boolean" },
+          "count": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }
+        }
+      }
+    }
+  }
+}
