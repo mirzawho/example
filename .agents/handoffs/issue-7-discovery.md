@@ -47,3 +47,29 @@ Focused command: `go test ./internal/mcpapi -run '^TestMCPClientDiscoversCatalog
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
 
 This cycle implements only discovery and catalog. The remaining five MCP tools and executable MCP wiring remain later work.
+
+## Independent Test Agent GREEN verification
+At `1a54b55` (`Implement MCP catalog over Streamable HTTP`), I made no test or product changes. Both commands passed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPClientDiscoversCatalogOverHTTP$' -count=1 -v`
+
+```text
+=== RUN   TestMCPClientDiscoversCatalogOverHTTP
+--- PASS: TestMCPClientDiscoversCatalogOverHTTP (0.01s)
+PASS
+ok  github.com/mirzawho/example/internal/mcpapi  0.284s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.509s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/mcpapi   1.334s
+ok   github.com/mirzawho/example/internal/server   2.869s
+ok   github.com/mirzawho/example/internal/storage  4.446s
+ok   github.com/mirzawho/example/internal/task     5.756s
+```
+
+The focused official-client discovery and catalog call passed, as did the full race-enabled Go suite. Remaining MCP tools and executable wiring are outside this cycle.
