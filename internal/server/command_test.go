@@ -331,3 +331,11 @@ func assertCommandJSON(t *testing.T, response *http.Response) {
 		t.Errorf("Content-Type = %q, want application/json", got)
 	}
 }
+
+// TestCommandServesMCPAndPersistsTasksAcrossRestart describes: Command serves MCP and persists tasks across restart
+//
+// The real command exposes Streamable HTTP MCP to the official client and persists task changes across process restart.
+func TestCommandServesMCPAndPersistsTasksAcrossRestart(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
