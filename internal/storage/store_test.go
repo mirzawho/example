@@ -3,9 +3,11 @@ package storage_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -271,6 +273,71 @@ func assertSnapshotEqual(t *testing.T, label string, got, want domain.Snapshot) 
 //
 // Concurrent updates on one store instance do not lose increments and concurrent reads observe valid snapshots.
 func TestConcurrentUpdatesPreserveAllChanges(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const workers = 24
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open snapshot: %v", err)
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, workers*2)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(worker int) {
+			defer wg.Done()
+			<-start
+
+			if err := store.Update(func(snapshot *domain.Snapshot) error {
+				snapshot.NextID++
+				return nil
+			}); err != nil {
+				errs <- fmt.Errorf("worker %d update: %w", worker, err)
+				return
+			}
+
+			snapshot, err := store.Read()
+			if err != nil {
+				errs <- fmt.Errorf("worker %d read: %w", worker, err)
+				return
+			}
+			if snapshot.Tasks == nil || snapshot.NextID < 1 || snapshot.NextID > workers+1 {
+				errs <- fmt.Errorf("worker %d read invalid snapshot: %#v", worker, snapshot)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent operation failed: %v", err)
+	}
+
+	wantNextID := int64(workers + 1)
+	final, err := store.Read()
+	if err != nil {
+		t.Fatalf("read final snapshot: %v", err)
+	}
+	if final.NextID != wantNextID {
+		t.Errorf("final NextID = %d, want %d after %d updates", final.NextID, wantNextID, workers)
+	}
+	if final.Tasks == nil {
+		t.Error("final Tasks = nil, want an empty array")
+	}
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen snapshot: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened snapshot: %v", err)
+	}
+	if afterReopen.NextID != wantNextID {
+		t.Errorf("reopened NextID = %d, want %d", afterReopen.NextID, wantNextID)
+	}
+	if afterReopen.Tasks == nil {
+		t.Error("reopened Tasks = nil, want an empty array")
+	}
 }
