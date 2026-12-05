@@ -32,4 +32,9 @@ Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/
 
 The restart test uses a loopback port selected by reserve/release, so its documented small bind race remains. REST is now wired in the executable; MCP remains unimplemented.
 
-Next: Test Agent independently reruns the unchanged focused command and full race suite.
+## Test Agent independent GREEN evidence
+Test Agent independently reran `go test -count=1 -run '^Test(CommandStartsServerAndReportsConfigurationErrors|CommandExposesRESTAndPreservesTasksAcrossRestart)$' -v ./internal/server`: exit 0; both approved executable tests passed without test or product edits.
+
+Test Agent independently ran `go test -race -count=1 ./...`: exit 0. `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+The focused run again verified empty REST list and 501 MCP behavior, startup/configuration errors, POST and PATCH through the real executable, process stop/restart, and persisted task/list metadata. The test's reserve/release loopback port selection retains its documented small bind race; MCP remains unimplemented.
