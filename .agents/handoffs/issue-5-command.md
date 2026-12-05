@@ -9,9 +9,18 @@ Senior to Developer compile surface, Test Agent RED, Senior review, Developer GR
 ## Scenario
 `TestCommandStartsServerAndReportsConfigurationErrors` builds actual command binary to a temporary directory, starts it with explicit local ephemeral port and temp `-data`, waits with a bounded timeout for readiness while detecting premature exit, sends HTTP requests and checks `/api/v1/tasks` and `/mcp` are 501, unknown 404, and valid storage file exists. Always terminate and reap the child. Separately execute command with empty data path, malformed `-addr`, and malformed existing JSON; each must exit nonzero with diagnostic output and preserve corrupt bytes. Avoid fixed ports; if reserving then releasing a port explain the small bind race. Never assert fake endpoints are working product protocols.
 
-## State and next action
+## Prior state and compile evidence
 Senior generated placeholder with verified TestGen v0.1.0; this is not RED. Developer added only `cmd/example/main.go`: it registers the documented `-addr` and `-data` defaults, then prints an explicit unimplemented startup error and exits nonzero. It does not initialize storage, build the server, or listen, and no tests were changed.
 
 Compile command: `go test -run '^$' ./...`. Exit 0; `cmd/example` compiled with no test files, and the existing packages compiled with tests not run (or cached compile-only results). This establishes compile readiness only, not behavioral RED or GREEN.
 
-Next: Test Agent adds the approved command assertions and reports actual RED, including checks unreachable due to this explicit stub; Senior independently verifies before minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite after GREEN.
+## Test Agent RED evidence
+Test Agent implemented `TestCommandStartsServerAndReportsConfigurationErrors` plus `buildCommandBinary` in `internal/server/command_test.go`. The helper builds the real `cmd/example` binary into `t.TempDir`; the test reserves and releases a loopback port (small bind race documented in code), starts the child, polls for readiness with a five-second bound, detects early exit, and kills/reaps the child via cleanup. It also contains checks for 501/404 routes, initialized storage, invalid CLI configuration and preservation of corrupt bytes.
+
+The first focused attempt exposed a test-helper path issue: `go build ./cmd/example` resolved relative to `internal/server` and failed because that directory was absent. The helper now builds `../../cmd/example` from the package test working directory; this was a compile/setup issue and is not reported as RED.
+
+Focused command after correcting the helper: `go test -count=1 -run '^TestCommandStartsServerAndReportsConfigurationErrors$' -v ./internal/server`. Exit 1; the test was discovered and built the command binary, then the valid child exited before readiness with status 1 and stderr `command startup not implemented`. This is the command's explicit unimplemented behavior, not a compile or placeholder failure.
+
+Because startup terminated at the readiness check, route status assertions, initialized snapshot checks, the empty `-data`, malformed `-addr`, corrupt-storage diagnostics and corrupt-byte preservation checks were not reached in this RED run. They remain implemented for the GREEN run. No product files were changed.
+
+Senior independently reviews this RED before minimum executable startup implementation. Preserve tests; Test Agent independently reruns focused and race suite afterward.
