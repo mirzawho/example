@@ -27,6 +27,31 @@ Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal
 
 Tests were preserved. No additional limitation observed in this wiring cycle.
 
+## Independent Test Agent GREEN verification
+At `7ff1bb3` (`Wire MCP into executable startup`), I made no test or product changes. Both commands passed.
+
+Focused command: `go test -count=1 -run '^(TestCommandStartsServerAndReportsConfigurationErrors|TestCommandServesMCPAndPersistsTasksAcrossRestart)$' -v ./internal/server`
+
+```text
+TestCommandStartsServerAndReportsConfigurationErrors: PASS
+TestCommandServesMCPAndPersistsTasksAcrossRestart: PASS
+ok  github.com/mirzawho/example/internal/server  1.749s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.629s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/mcpapi   1.648s
+ok   github.com/mirzawho/example/internal/server  3.982s
+ok   github.com/mirzawho/example/internal/storage  4.546s
+ok   github.com/mirzawho/example/internal/task     5.900s
+```
+
+The focused executable configuration, MCP client, and restart checks passed; the complete race-enabled Go suite passed.
+
 ## Test Agent RED evidence
 Implemented the executable test by building and launching the real `cmd/example` binary, connecting with official Go SDK v1.9.0 `mcp.Client` and `StreamableClientTransport` at `/mcp`, checking the six-tool inventory and catalog descriptions, calling create/list/edit/completion/delete, then stopping and restarting the command on the same data file. It checks that delete returns a tombstone, the restarted MCP client sees an empty live list, and storage retains the tombstone. No product code was changed.
 
