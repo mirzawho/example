@@ -32,6 +32,10 @@ type apiListEnvelope struct {
 	} `json:"pagination"`
 }
 
+type apiErrorEnvelope struct {
+	Error string `json:"error"`
+}
+
 // TestCreateAndListTasksWithPagination describes: Create and list tasks with pagination
 //
 // POST creates tasks and GET lists stored tasks with filtered pagination metadata.
@@ -475,6 +479,171 @@ func assertAPITimeWithin(t *testing.T, label string, got, before, after time.Tim
 //
 // Invalid requests, absent tasks, unsupported methods and storage failures return the documented JSON status without mutating data.
 func TestRejectInvalidRESTInputAndMapErrors(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	fixture := domain.Snapshot{
+		Tasks: []domain.Task{
+			{ID: 1, Text: "unchanged live task", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)},
+			{ID: 2, Text: "deleted task", Completed: true, CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), CompletedAt: timePtr(time.Date(2025, 1, 1, 1, 0, 0, 0, time.UTC)), Deleted: true, DeletedAt: timePtr(time.Date(2025, 1, 1, 2, 0, 0, 0, time.UTC))},
+		},
+		NextID: 3,
+	}
+	writeAPIFixture(t, path, fixture)
+	originalBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial fixture bytes: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	server := httptest.NewServer(api.New(task.New(store)))
+	defer server.Close()
+
+	cases := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "malformed POST JSON", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":`},
+		{name: "POST root is not object", method: http.MethodPost, path: "/api/v1/tasks", body: `[]`},
+		{name: "POST missing text", method: http.MethodPost, path: "/api/v1/tasks", body: `{}`},
+		{name: "POST null text", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":null}`},
+		{name: "POST text wrong type", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":7}`},
+		{name: "POST null completed", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"new","completed":null}`},
+		{name: "POST completed wrong type", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"new","completed":"yes"}`},
+		{name: "POST unknown field", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"new","extra":true}`},
+		{name: "POST trailing JSON", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"new"}{"text":"second"}`},
+		{name: "PATCH malformed JSON", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":`},
+		{name: "PATCH root null", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `null`},
+		{name: "PATCH missing text", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{}`},
+		{name: "PATCH null text", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":null}`},
+		{name: "PATCH text wrong type", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":7}`},
+		{name: "PATCH null completed", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"new","completed":null}`},
+		{name: "PATCH completed wrong type", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"new","completed":"yes"}`},
+		{name: "PATCH unknown field", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"new","extra":true}`},
+		{name: "PATCH trailing JSON", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"new"}{"text":"second"}`},
+		{name: "completion missing completed", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{}`},
+		{name: "completion null completed", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":null}`},
+		{name: "completion wrong type", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":"yes"}`},
+		{name: "completion unknown field", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":true,"extra":true}`},
+		{name: "completion trailing JSON", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":true}{"completed":false}`},
+		{name: "path ID nonnumeric", method: http.MethodPatch, path: "/api/v1/tasks/nope", body: `{"text":"new"}`},
+		{name: "path ID zero", method: http.MethodDelete, path: "/api/v1/tasks/0"},
+		{name: "path ID negative", method: http.MethodDelete, path: "/api/v1/tasks/-1"},
+		{name: "path ID overflow", method: http.MethodDelete, path: "/api/v1/tasks/999999999999999999999999"},
+		{name: "boolean query", method: http.MethodGet, path: "/api/v1/tasks?completed=maybe"},
+		{name: "date query", method: http.MethodGet, path: "/api/v1/tasks?createdFrom=not-a-date"},
+		{name: "page zero", method: http.MethodGet, path: "/api/v1/tasks?page=0"},
+		{name: "perpage nonnumeric", method: http.MethodGet, path: "/api/v1/tasks?perpage=many"},
+		{name: "perpage over limit", method: http.MethodGet, path: "/api/v1/tasks?perpage=101"},
+		{name: "reversed dates", method: http.MethodGet, path: "/api/v1/tasks?createdFrom=2025-01-02T00:00:00Z&createdTo=2025-01-01T00:00:00Z"},
+		{name: "missing task PATCH", method: http.MethodPatch, path: "/api/v1/tasks/99", body: `{"text":"new"}`, wantStatus: http.StatusNotFound},
+		{name: "deleted task PATCH", method: http.MethodPatch, path: "/api/v1/tasks/2", body: `{"text":"new"}`, wantStatus: http.StatusNotFound},
+		{name: "missing task DELETE", method: http.MethodDelete, path: "/api/v1/tasks/99", wantStatus: http.StatusNotFound},
+		{name: "deleted task DELETE", method: http.MethodDelete, path: "/api/v1/tasks/2", wantStatus: http.StatusNotFound},
+		{name: "collection method", method: http.MethodPut, path: "/api/v1/tasks", wantStatus: http.StatusMethodNotAllowed},
+		{name: "task method", method: http.MethodPut, path: "/api/v1/tasks/1", wantStatus: http.StatusMethodNotAllowed},
+		{name: "completion method", method: http.MethodPut, path: "/api/v1/tasks/1/completed", wantStatus: http.StatusMethodNotAllowed},
+	}
+	for _, tc := range cases {
+		wantStatus := tc.wantStatus
+		if wantStatus == 0 {
+			wantStatus = http.StatusBadRequest
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, originalBytes, 0o600); err != nil {
+				t.Fatalf("restore fixture before request: %v", err)
+			}
+			response := doJSONAPIRequest(t, server.Client(), tc.method, server.URL+tc.path, tc.body)
+			assertAPIErrorResponse(t, response, wantStatus)
+			response.Body.Close()
+			gotBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read storage after %s: %v", tc.name, err)
+			}
+			if !bytes.Equal(gotBytes, originalBytes) {
+				t.Errorf("storage changed after %s: before %q, after %q", tc.name, originalBytes, gotBytes)
+			}
+		})
+	}
+
+	corruptPath := filepath.Join(t.TempDir(), "corrupt.json")
+	corrupt := []byte(`BROKEN_STORAGE_MARKER`)
+	if err := os.WriteFile(corruptPath, corrupt, 0o600); err != nil {
+		t.Fatalf("write corrupt snapshot: %v", err)
+	}
+	corruptStore, err := storage.Open(corruptPath)
+	if err != nil {
+		t.Fatalf("open corrupt snapshot path: %v", err)
+	}
+	_, storageErr := corruptStore.Read()
+	if storageErr == nil {
+		t.Fatal("read corrupt snapshot error = nil, want concrete storage error")
+	}
+	corruptServer := httptest.NewServer(api.New(task.New(corruptStore)))
+	defer corruptServer.Close()
+	internalErrorRequests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "corrupt GET", method: http.MethodGet, path: "/api/v1/tasks"},
+		{name: "corrupt POST", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"new"}`},
+		{name: "corrupt PATCH", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"new"}`},
+		{name: "corrupt DELETE", method: http.MethodDelete, path: "/api/v1/tasks/1"},
+	}
+	for _, tc := range internalErrorRequests {
+		t.Run(tc.name, func(t *testing.T) {
+			response := doJSONAPIRequest(t, corruptServer.Client(), tc.method, corruptServer.URL+tc.path, tc.body)
+			assertAPIErrorResponse(t, response, http.StatusInternalServerError, storageErr.Error(), "BROKEN_STORAGE_MARKER")
+			response.Body.Close()
+			gotBytes, err := os.ReadFile(corruptPath)
+			if err != nil {
+				t.Fatalf("read corrupt snapshot after %s: %v", tc.name, err)
+			}
+			if !bytes.Equal(gotBytes, corrupt) {
+				t.Errorf("corrupt storage changed after %s: before %q, after %q", tc.name, corrupt, gotBytes)
+			}
+		})
+	}
+}
+
+func doJSONAPIRequest(t *testing.T, client *http.Client, method, target, body string) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest(method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("create %s request to %s: %v", method, target, err)
+	}
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	return response
+}
+
+func assertAPIErrorResponse(t *testing.T, response *http.Response, wantStatus int, sensitive ...string) {
+	t.Helper()
+	if response.StatusCode != wantStatus {
+		t.Errorf("response status = %d, want %d", response.StatusCode, wantStatus)
+	}
+	assertJSONContentType(t, response)
+	var envelope apiErrorEnvelope
+	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+		t.Errorf("decode error response: %v", err)
+		return
+	}
+	if strings.TrimSpace(envelope.Error) == "" {
+		t.Error("error response has empty error field")
+	}
+	for _, detail := range sensitive {
+		if detail != "" && strings.Contains(envelope.Error, detail) {
+			t.Errorf("error response leaked internal detail %q", detail)
+		}
+	}
 }
