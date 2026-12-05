@@ -39,11 +39,13 @@ func TestCreatePersistsTaskWithSequentialIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create second task: %v", err)
 	}
-	assertCreatedTask(t, "second created task", second, domain.Task{
-		ID:        2,
-		Text:      "",
-		Completed: true,
-	})
+	secondWant := domain.Task{
+		ID:          2,
+		Text:        "",
+		Completed:   true,
+		CompletedAt: &second.CreatedAt,
+	}
+	assertCreatedTask(t, "second created task", second, secondWant)
 	assertCreatedAtWithin(t, "second created task", second.CreatedAt, secondBefore, secondAfter)
 	if second.CompletedAt == nil {
 		t.Fatal("second task CompletedAt = nil, want CreatedAt")

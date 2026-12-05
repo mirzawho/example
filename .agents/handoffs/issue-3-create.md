@@ -20,3 +20,6 @@ Senior independently reviews the behavioral RED below before Developer implement
 
 ## Test Agent RED evidence
 Test Agent ran `go test -count=1 -run '^TestCreatePersistsTaskWithSequentialIDs$' -v ./internal/task`: the test was discovered and the command exited 1 at `service_test.go:28` with `create first task: task create not implemented`. This is a behavioral RED from the explicit unimplemented product API, not a compile or placeholder failure. The first Create call failed; the second task creation, timestamp/field assertions, store read, and reopen persistence assertions were not reached.
+
+## Senior review correction and RED rerun
+Senior review found the second task's expected record left `CompletedAt` nil while the test separately required it to equal `CreatedAt`, making GREEN impossible. Test Agent corrected only the test expectation: the completed task now expects `CompletedAt` at its `CreatedAt`, while the incomplete task still expects nil; the separate equality check remains. The focused command was rerun and again discovered the test and exited 1 at `service_test.go:28` with `task create not implemented`. This remains behavioral RED; later creation, field, storage-read and reopen assertions are still not reached.
