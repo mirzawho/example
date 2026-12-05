@@ -15,7 +15,7 @@ Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent
 Senior generated scaffold with verified TestGen v0.1.0; this is not RED. Test Agent implements assertions and reports actual RED. Senior independently verifies before Developer authors OpenAPI document. Preserve tests; Test Agent independently reruns focused and race suite. Any validation limitation must be reported honestly; document is not automatically a proof of all runtime behavior.
 
 ## Test Agent RED evidence
-Implemented the standard-library JSON contract assertions in `internal/api/handler_test.go`; no product code or OpenAPI document was added. The test is discovered and compiles. Command:
+Implemented the standard-library JSON contract assertions in `internal/api/handler_test.go`; no product code or OpenAPI document was added at that stage. The test is discovered and compiles. Command:
 
 ```text
 go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract$' -count=1 -v
@@ -33,3 +33,12 @@ FAIL
 ```
 
 This is the expected missing-document behavior RED, not a compile or placeholder failure. Since the document is absent, assertions about its version, endpoints, schemas, and response statuses were not reached and remain unverified until implementation. `gofmt` and `git diff --check` completed successfully.
+
+## Developer GREEN evidence
+Developer added `docs/openapi.json` as an OpenAPI 3.0.3 description of the implemented REST routes: GET/POST on the collection, PATCH/DELETE on a task, and PATCH on task completion. It documents positive path IDs, filter and pagination parameters, both accepted date formats, the `completed=null` query behavior, strict JSON request fields, task and pagination schemas, JSON error envelopes, and the implemented success/error status codes. No tests were changed.
+
+Focused command: `go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract$' -count=1 -v`. Exit 0; all approved document structure and contract assertions passed.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Limitation: this verifies JSON parsing and the approved structural/contract assertions, not the document with a separate full OpenAPI 3.0.3 validator. Test Agent independently reruns focused and race commands next.
