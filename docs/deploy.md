@@ -78,4 +78,8 @@ go build -o ./bin/example ./cmd/example
 
 شواهد زمان‌دار CI پیش از اضافه‌شدن upload step: push run [47539191912](https://github.com/mirzawho/example/actions/runs/47539191912) روی SHA `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` در `2026-12-05 15:57:42 UTC` شروع شد و در `15:58:02 UTC` موفق شد؛ تست، vet و build هر سه موفق بودند. PR run [47539199339](https://github.com/mirzawho/example/actions/runs/47539199339) روی همان SHA در `2026-12-05 15:57:46 UTC` شروع شد و در `15:58:07 UTC` موفق شد؛ merge آزمایشی PR بود و هر سه گام موفق شدند. چون این runها پیش از تعریف upload artifact اجرا شده‌اند، artifact ندارند.
 
-تغییر فعلی workflow باید پس از push در یک run تازه بررسی شود. تا ثبت آن run، موفقیت upload و وجود artifact برای این تغییر تأیید نشده است؛ کد workflow به‌تنهایی شاهد artifact قابل دانلود نیست.
+## شاهد artifact واقعی
+
+در push run موفق [47541032526](https://github.com/mirzawho/example/actions/runs/47541032526) روی SHA `3ed391fb9fe160f65a684d97ceae0508fa214ec214bfbb12b7b4b3672ac9b791` در `2026-12-05 16:16:22 UTC` شروع شد و در `16:16:47 UTC` پایان یافت. تست race، vet، build Linux amd64 و upload هر چهار موفق شدند. اجرای Summary دارای artifact [example-linux-amd64، ID 15941576939](https://github.com/mirzawho/example/actions/runs/47541032526/artifacts/15941576939) است؛ اندازه آن 7,208,471 بایت و زمان انقضایش `2026-12-19 16:16:43 UTC` است. این لینک تا پیش از انقضا و حذف run/repository به حساب GitHub واردشده نیاز دارد.
+
+این نتیجه فقط SHA `3ed391fb9fe160f65a684d97ceae0508fa214ec214bfbb12b7b4b3672ac9b791` را پوشش می‌دهد. هر commit بعد از آن، از جمله commitی که این یادداشت را ثبت می‌کند، با این run آزموده نشده و برای آن نتیجه CI جداگانه‌ای ادعا نمی‌شود.
