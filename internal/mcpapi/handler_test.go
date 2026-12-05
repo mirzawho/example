@@ -404,3 +404,11 @@ func assertMCPCreatedTask(t *testing.T, got domain.Task, id int64, text string, 
 		t.Errorf("created incomplete task CompletedAt = %s, want nil", *got.CompletedAt)
 	}
 }
+
+// TestMCPDiscoversAndExecutesAllTaskMutations describes: MCP discovers and executes all task mutations
+//
+// The official client discovers all six tools, verifies catalog descriptions and calls edit, completion and delete on real persisted tasks.
+func TestMCPDiscoversAndExecutesAllTaskMutations(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
