@@ -65,7 +65,7 @@ Workflow و راهنمای اجرا اضافه شدند؛ دستورات تست�
 - نتیجه واقعی GitHub Actions برای commit این شاخه تا push مجاز و اجرای خودکار workflow در دسترس نیست. Push/merge طبق مأموریت این agent انجام نشد.
 
 ## Git Commit
-پس از ثبت این handoff پر می‌شود.
+`5bfac96b876a299b70cd7fea732f1e24be9125ced6f719fb651407303b831c68` — commit پیاده‌سازی workflow و مستندات.
 
 ## Next Action
 project-management-agent تغییرات و handoff را review کند؛ پس از push مجاز، لینک run واقعی GitHub Actions و نتیجه هر job را ثبت کند.
