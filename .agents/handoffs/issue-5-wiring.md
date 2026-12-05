@@ -28,4 +28,12 @@ Focused command: `go test -count=1 -run '^Test(HandlersShareOneTaskServiceAndRou
 
 `TestServerInitializationRejectsInvalidStorage` observed non-nil errors for empty path, missing parent and corrupt existing data; factory counters stayed zero and corrupt bytes remained unchanged. Those checks alone do not establish the failure reason because the current stub returns an error unconditionally. The valid missing-file case then failed with `server wiring not implemented`, demonstrating the missing behavior. No product files were changed.
 
-Senior independently reviews this RED before minimum wiring implementation. Preserve tests; Test Agent independently reruns focused and race suite afterward. CLI startup remains a separate cycle.
+## Developer GREEN evidence
+Developer implemented `server.New` with one `storage.Store`, one shared `task.Service`, startup `Read` validation before invoking either factory, the API exact/prefix routes and exact `/mcp`, plus temporary 501 handlers for nil factories. Existing corrupt snapshot data is read and rejected without replacement; storage startup errors return before factory calls. No test file was changed.
+
+Focused command: `go test -count=1 -run '^Test(HandlersShareOneTaskServiceAndRouteCorrectly|ServerInitializationRejectsInvalidStorage)$' -v ./internal/server`. Exit 0; both approved tests passed. During implementation, the first focused run exposed that `storage.Open` alone does not read an existing snapshot; adding `store.Read()` before service/factory initialization made corrupt snapshots fail startup as required.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `internal/domain` has no test files.
+
+## Next action
+Test Agent independently reruns the unchanged focused tests and full race suite. CLI startup remains a separate cycle. Limitations: API and MCP are injected handlers or temporary 501 responses; this wiring does not implement either protocol, and storage synchronization remains scoped to the shared Store instance.
