@@ -12,9 +12,12 @@ import (
 )
 
 const (
-	catalogDescription = "Lists the names and descriptions of MCP tools currently available on this server."
-	createDescription  = "Creates a task while preserving its text and optional completion state."
-	listDescription    = "Lists live tasks with optional creation-time and completion filters and pagination."
+	catalogDescription   = "Lists the names and descriptions of MCP tools currently available on this server."
+	createDescription    = "Creates a task while preserving its text and optional completion state."
+	listDescription      = "Lists live tasks with optional creation-time and completion filters and pagination."
+	deleteDescription    = "Soft-deletes a task and returns the retained task record."
+	editDescription      = "Updates a task's text and optionally its completion state."
+	completedDescription = "Sets a task's completion state and returns the updated task."
 )
 
 type createTaskInput struct {
@@ -44,6 +47,25 @@ type pagination struct {
 	PerPage int  `json:"perpage"`
 	HasNext bool `json:"has_next"`
 	Count   int  `json:"count"`
+}
+
+type editTaskInput struct {
+	ID        int64  `json:"id" jsonschema:"Positive task ID."`
+	Text      string `json:"text" jsonschema:"Replacement task text, preserved exactly as supplied."`
+	Completed *bool  `json:"completed,omitempty" jsonschema:"Optional completion state."`
+}
+
+type setTaskCompletedInput struct {
+	ID        int64 `json:"id" jsonschema:"Positive task ID."`
+	Completed bool  `json:"completed" jsonschema:"Completion state to set."`
+}
+
+type deleteTaskInput struct {
+	ID int64 `json:"id" jsonschema:"Positive task ID."`
+}
+
+type taskOutput struct {
+	Data domain.Task `json:"data"`
 }
 
 // New creates the MCP Streamable HTTP endpoint using the official MCP SDK.
@@ -94,6 +116,30 @@ func New(service *task.Service) http.Handler {
 		}, nil
 	})
 
+	mcp.AddTool(server, &mcp.Tool{Name: "edit_task", Description: editDescription}, func(_ context.Context, _ *mcp.CallToolRequest, input editTaskInput) (*mcp.CallToolResult, taskOutput, error) {
+		updated, err := service.Edit(input.ID, input.Text, input.Completed)
+		if err != nil {
+			return nil, taskOutput{}, mutationError(err)
+		}
+		return nil, taskOutput{Data: updated}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{Name: "set_task_completed", Description: completedDescription}, func(_ context.Context, _ *mcp.CallToolRequest, input setTaskCompletedInput) (*mcp.CallToolResult, taskOutput, error) {
+		updated, err := service.SetCompleted(input.ID, input.Completed)
+		if err != nil {
+			return nil, taskOutput{}, mutationError(err)
+		}
+		return nil, taskOutput{Data: updated}, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{Name: "delete_task", Description: deleteDescription}, func(_ context.Context, _ *mcp.CallToolRequest, input deleteTaskInput) (*mcp.CallToolResult, taskOutput, error) {
+		deleted, err := service.Delete(input.ID)
+		if err != nil {
+			return nil, taskOutput{}, mutationError(err)
+		}
+		return nil, taskOutput{Data: deleted}, nil
+	})
+
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, nil)
@@ -107,6 +153,9 @@ func registerCatalog(server *mcp.Server) {
 		{name: "catalog", description: catalogDescription},
 		{name: "create_task", description: createDescription},
 		{name: "list_tasks", description: listDescription},
+		{name: "delete_task", description: deleteDescription},
+		{name: "edit_task", description: editDescription},
+		{name: "set_task_completed", description: completedDescription},
 	}
 	text := "Available MCP tools:"
 	for _, tool := range tools {
@@ -133,3 +182,10 @@ func parseTimeBound(value string) (time.Time, error) {
 }
 
 func toolError(message string) error { return errors.New(message) }
+
+func mutationError(err error) error {
+	if errors.Is(err, task.ErrNotFound) {
+		return toolError("task not found")
+	}
+	return toolError("unable to update task")
+}

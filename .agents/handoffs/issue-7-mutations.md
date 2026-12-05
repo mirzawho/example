@@ -14,6 +14,19 @@ Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds assertions and reports actual RED; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. Catalog currently advertises only the first three tools and is not complete.
 
+## Developer GREEN evidence
+Added typed `edit_task`, `set_task_completed`, and `delete_task` handlers with the official Go SDK. Each uses only the shared Task Service and returns the resulting task in the structured `data` envelope. Errors are returned as standard MCP tool errors with generic messages; not-found is reported without exposing storage details. Updated the catalog to describe exactly the six tools registered by this cycle. No tests were changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPDiscoversAndExecutesAllTaskMutations$' -count=1 -v`
+
+Result: PASS. The official v1.9.0 client verified the exact six-tool inventory, nonempty descriptions and object schemas, required mutation inputs, catalog coverage, edit with and without completion, completion transitions both ways, delete tombstone fields, list hiding deleted records, and persistence after reopen.
+
+Full command: `go test -race -count=1 ./...`
+
+Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task`; `cmd/example` and `internal/domain` have no test files.
+
+Limitation: invalid input behavior and process-level MCP wiring remain in their separately assigned cycles.
+
 ## Test Agent RED evidence
 Implemented the scenario with the official Go SDK v1.9.0 client and `StreamableClientTransport` over a real `httptest.Server`, Task Service, and file-backed Store. The test checks the exact six-tool inventory, useful descriptions and argument schemas, catalog coverage, edit with and without completion, setting completion both ways, delete tombstone fields, list hiding deleted tasks, and persistence after reopen. No product code was changed.
 
