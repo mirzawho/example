@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -725,7 +726,17 @@ func TestOpenAPIDocumentsRESTContract(t *testing.T) {
 	}
 	if parameter := queryParameters["completed"]; parameter != nil {
 		schema := resolveOpenAPIObject(t, document, parameter["schema"], "completed filter schema")
-		assertOpenAPIType(t, "completed filter", schema, "boolean")
+		assertOpenAPIType(t, "completed filter", schema, "string")
+		enum := openAPIArray(t, schema["enum"], "completed filter enum")
+		values := map[string]bool{}
+		for _, value := range enum {
+			if text, ok := value.(string); ok {
+				values[text] = true
+			}
+		}
+		if len(enum) != 3 || len(values) != 3 || !values["true"] || !values["false"] || !values["null"] {
+			t.Errorf("completed filter enum = %v, want exactly [true false null] as strings", schema["enum"])
+		}
 		if !strings.Contains(strings.ToLower(fmt.Sprint(parameter["description"])), "null") {
 			t.Error("completed filter description does not specify that null disables the filter")
 		}
@@ -1033,6 +1044,103 @@ func assertOpenAPIOptionalMinimum(t *testing.T, label string, parameter map[stri
 //
 // The completed query accepts only true, false, or null and OpenAPI describes these serialized values.
 func TestCompletionFilterAcceptsOnlyDocumentedValues(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	writeAPIFixture(t, path, domain.Snapshot{
+		Tasks: []domain.Task{
+			{ID: 1, Text: "incomplete"},
+			{ID: 2, Text: "complete", Completed: true},
+		},
+		NextID: 3,
+	})
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	server := httptest.NewServer(api.New(task.New(store)))
+	defer server.Close()
+
+	cases := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantIDs    []int64
+	}{
+		{name: "true", query: "?completed=true", wantStatus: http.StatusOK, wantIDs: []int64{2}},
+		{name: "false", query: "?completed=false", wantStatus: http.StatusOK, wantIDs: []int64{1}},
+		{name: "null disables filter", query: "?completed=null", wantStatus: http.StatusOK, wantIDs: []int64{1, 2}},
+		{name: "omitted disables filter", wantStatus: http.StatusOK, wantIDs: []int64{1, 2}},
+		{name: "empty", query: "?completed=", wantStatus: http.StatusBadRequest},
+		{name: "one", query: "?completed=1", wantStatus: http.StatusBadRequest},
+		{name: "zero", query: "?completed=0", wantStatus: http.StatusBadRequest},
+		{name: "uppercase initial", query: "?completed=T", wantStatus: http.StatusBadRequest},
+		{name: "uppercase false", query: "?completed=FALSE", wantStatus: http.StatusBadRequest},
+		{name: "uppercase true", query: "?completed=TRUE", wantStatus: http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before, err := store.Read()
+			if err != nil {
+				t.Fatalf("read snapshot before query: %v", err)
+			}
+			response := doAPIRequest(t, server.Client(), http.MethodGet, server.URL+"/api/v1/tasks"+tc.query, "")
+			if response.StatusCode != tc.wantStatus {
+				response.Body.Close()
+				t.Fatalf("GET completed filter %q status = %d, want %d", tc.query, response.StatusCode, tc.wantStatus)
+			}
+			assertJSONContentType(t, response)
+			if tc.wantStatus == http.StatusOK {
+				var envelope apiListEnvelope
+				if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+					response.Body.Close()
+					t.Fatalf("decode GET response: %v", err)
+				}
+				assertAPITaskIDs(t, tc.query, envelope.Data, tc.wantIDs)
+			} else {
+				var envelope apiErrorEnvelope
+				if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+					response.Body.Close()
+					t.Fatalf("decode error response: %v", err)
+				}
+				if strings.TrimSpace(envelope.Error) == "" {
+					t.Error("invalid completed query returned an empty error")
+				}
+			}
+			response.Body.Close()
+			after, err := store.Read()
+			if err != nil {
+				t.Fatalf("read snapshot after query: %v", err)
+			}
+			if !reflect.DeepEqual(after, before) {
+				t.Errorf("GET completed filter %q mutated snapshot: before %#v, after %#v", tc.query, before, after)
+			}
+		})
+	}
+
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "openapi.json"))
+	if err != nil {
+		t.Fatalf("read OpenAPI document: %v", err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode OpenAPI document JSON: %v", err)
+	}
+	paths := openAPIObject(t, document, "paths")
+	collection := openAPIObject(t, paths, "/api/v1/tasks")
+	getOperation := openAPIObject(t, collection, "get")
+	parameter := findOpenAPIParameter(t, document, collection, getOperation, "completed", "query")
+	schema := resolveOpenAPIObject(t, document, parameter["schema"], "completed filter schema")
+	assertOpenAPIType(t, "completed filter", schema, "string")
+	enum := openAPIArray(t, schema["enum"], "completed filter enum")
+	values := map[string]bool{}
+	for _, value := range enum {
+		if text, ok := value.(string); ok {
+			values[text] = true
+		}
+	}
+	if len(enum) != 3 || len(values) != 3 || !values["true"] || !values["false"] || !values["null"] {
+		t.Errorf("completed filter enum = %v, want exactly [true false null] as strings", schema["enum"])
+	}
+	if parameter["required"] == true {
+		t.Errorf("completed filter required = true, want optional")
+	}
 }

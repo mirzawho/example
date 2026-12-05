@@ -10,3 +10,29 @@ Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent
 
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; not RED. Test Agent implements assertions and specifically authorized OpenAPI test correction, records actual RED; Senior verifies before Developer fixes code and spec. Developer must not modify tests; independent GREEN and race suite follow.
+
+## Test Agent RED evidence
+Implemented the query acceptance test with a two-task persisted fixture. It checks valid filter results, error JSON/status for invalid wire values, and compares storage snapshots before and after each request when the expected response status is received. Also applied the Senior-approved correction to the existing OpenAPI assertion: the query schema must be a string with exactly the wire enum `true`, `false`, `null`, because a boolean schema cannot describe the literal `null`. No product code or OpenAPI document was changed.
+
+Focused command: `go test ./internal/api -run '^(TestCompletionFilterAcceptsOnlyDocumentedValues|TestOpenAPIDocumentsRESTContract)$' -count=1 -v`
+
+The test compiled and both test names were discovered. Actual failures:
+
+```text
+TestOpenAPIDocumentsRESTContract: completed filter schema type = boolean, want string
+TestOpenAPIDocumentsRESTContract: completed filter enum = <nil>, want exactly [true false null] as strings
+
+TestCompletionFilterAcceptsOnlyDocumentedValues/true                    PASS
+TestCompletionFilterAcceptsOnlyDocumentedValues/false                   PASS
+TestCompletionFilterAcceptsOnlyDocumentedValues/null_disables_filter   PASS
+TestCompletionFilterAcceptsOnlyDocumentedValues/omitted_disables_filter PASS
+TestCompletionFilterAcceptsOnlyDocumentedValues/empty: status 200, want 400
+TestCompletionFilterAcceptsOnlyDocumentedValues/one: status 200, want 400
+TestCompletionFilterAcceptsOnlyDocumentedValues/zero: status 200, want 400
+TestCompletionFilterAcceptsOnlyDocumentedValues/uppercase_initial: status 200, want 400
+TestCompletionFilterAcceptsOnlyDocumentedValues/uppercase_false: status 200, want 400
+TestCompletionFilterAcceptsOnlyDocumentedValues/uppercase_true: status 200, want 400
+FAIL github.com/mirzawho/example/internal/api
+```
+
+This is behavioral RED: the current handler accepts the additional boolean spellings, and the published OpenAPI schema has the wrong type and no enum. Invalid-input subtests stop at the unexpected status, so their response envelope and post-request unchanged-snapshot assertions were not reached in this RED run; they remain part of the test for the corrected behavior. `gofmt` and `git diff --check` completed successfully.
