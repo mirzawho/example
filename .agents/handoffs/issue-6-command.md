@@ -1,5 +1,8 @@
 # Issue 6: REST command wiring and restart
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^Test(CommandStartsServerAndReportsConfigurationErrors|CommandExposesRESTAndPreservesTasksAcrossRestart)$' -v ./internal/server` at `24f07df`: both tests discovered and fail because the real command still returns 501 on REST, rather than 200/201. The legacy 501→200 expectation was explicitly authorized for the new contract; later restart checks were not reached. RED approved. Developer wires `api.New` in `cmd/example` without changing tests or shared server.go; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent GREEN.
 
