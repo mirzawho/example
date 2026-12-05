@@ -17,3 +17,17 @@ Added exported `DefaultSessionTimeout = 30 * time.Minute` and `NewWithSessionTim
 Compile command: `go test -run '^$' ./...`
 
 Result: PASS for all packages; no tests were run. Next, Test Agent adds the short-timeout behavioral scenario and records RED before the implementation cycle.
+
+## Test Agent RED evidence
+Implemented the test with two independent official SDK v1.9.0 Streamable HTTP sessions, pinning the client protocol to `2025-11-25` per the SDK's own `TestStreamableSessionTimeout` guidance. The idle session receives no requests for three times the configured 600 ms timeout. A second session sends successful `tools/list` requests every 150 ms for four timeout intervals, then receives one more successful request. The test checks the idle session specifically returns `mcp.ErrSessionMissing`, the SDK signal that the server has closed the session. The production default is asserted to equal 30 minutes. No product implementation was changed.
+
+Focused stability command: `go test ./internal/mcpapi -run '^TestIdleMCPSessionsExpireWhileActiveSessionsPersist$' -count=2 -v`
+
+Both repetitions produced the same behavioral failure:
+
+```text
+idle session tools/list error = <nil>, want expired-session error session not found
+--- FAIL: TestIdleMCPSessionsExpireWhileActiveSessionsPersist (about 2.5s)
+```
+
+The active session's periodic and final `tools/list` calls succeeded in both repetitions. Thus the failure is specifically that `NewWithSessionTimeout` currently leaves an idle session open; the assertion checks session closure rather than a tool-level error. Both runs completed within the test's bounded 8-second context. This is behavioral RED, not a compile or placeholder failure. `gofmt` and `git diff --check` completed successfully.

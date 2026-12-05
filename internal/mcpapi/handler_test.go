@@ -827,6 +827,78 @@ func expectMCPErrorWithoutDetails(t *testing.T, ctx context.Context, session *mc
 //
 // Idle streamable HTTP sessions expire after configured inactivity while periodic client requests keep another session active.
 func TestIdleMCPSessionsExpireWhileActiveSessionsPersist(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	if got, want := mcpapi.DefaultSessionTimeout, 30*time.Minute; got != want {
+		t.Errorf("DefaultSessionTimeout = %s, want %s", got, want)
+	}
+	const idleTimeout = 600 * time.Millisecond
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	httpServer := httptest.NewServer(mcpapi.NewWithSessionTimeout(task.New(store), idleTimeout))
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	connect := func() *mcp.ClientSession {
+		t.Helper()
+		client := mcp.NewClient(&mcp.Implementation{Name: "timeout-test-client", Version: "v1.0.0"}, nil)
+		transport := &mcp.StreamableClientTransport{
+			Endpoint:             httpServer.URL,
+			HTTPClient:           httpServer.Client(),
+			DisableStandaloneSSE: true,
+		}
+		session, err := client.Connect(ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+		if err != nil {
+			t.Fatalf("connect official client: %v", err)
+		}
+		return session
+	}
+
+	idleSession := connect()
+	defer idleSession.Close()
+	activeSession := connect()
+	defer activeSession.Close()
+	if _, err := activeSession.ListTools(ctx, &mcp.ListToolsParams{}); err != nil {
+		t.Fatalf("initial active-session tools/list: %v", err)
+	}
+
+	activeDone := make(chan error, 1)
+	activeDuration := 4 * idleTimeout
+	go func() {
+		deadline := time.Now().Add(activeDuration)
+		for time.Now().Before(deadline) {
+			if _, err := activeSession.ListTools(ctx, &mcp.ListToolsParams{}); err != nil {
+				activeDone <- err
+				return
+			}
+			time.Sleep(idleTimeout / 4)
+		}
+		activeDone <- nil
+	}()
+
+	// Do not send any request on idleSession during this interval; activity on
+	// activeSession proves that the handler keeps independent sessions alive.
+	select {
+	case <-time.After(3 * idleTimeout):
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for idle session expiry: %v", ctx.Err())
+	}
+	_, idleErr := idleSession.ListTools(ctx, &mcp.ListToolsParams{})
+	if !errors.Is(idleErr, mcp.ErrSessionMissing) {
+		t.Errorf("idle session tools/list error = %v, want expired-session error %v", idleErr, mcp.ErrSessionMissing)
+	}
+
+	select {
+	case err := <-activeDone:
+		if err != nil {
+			t.Errorf("periodic active-session tools/list failed: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for active-session requests: %v", ctx.Err())
+	}
+	if _, err := activeSession.ListTools(ctx, &mcp.ListToolsParams{}); err != nil {
+		t.Errorf("active session did not survive periodic successful requests: %v", err)
+	}
 }
