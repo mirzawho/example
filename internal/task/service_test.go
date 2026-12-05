@@ -123,3 +123,19 @@ func assertCreatedSnapshot(t *testing.T, label string, got domain.Snapshot, want
 		assertCreatedTask(t, label+" task", got.Tasks[i], wantTasks[i])
 	}
 }
+
+// TestEditTaskPreservesOptionalCompletion describes: Edit task preserves optional completion
+//
+// Edit preserves text exactly and only changes completion when explicitly provided.
+func TestEditTaskPreservesOptionalCompletion(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestCompletionTransitionsPreserveTimestamps describes: Completion transitions preserve timestamps
+//
+// Completion transitions update or preserve UTC completion timestamps according to the requested state.
+func TestCompletionTransitionsPreserveTimestamps(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
