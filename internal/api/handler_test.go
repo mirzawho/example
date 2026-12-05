@@ -239,3 +239,11 @@ func assertAPITaskIDs(t *testing.T, label string, got []domain.Task, want []int6
 func timePtr(value time.Time) *time.Time {
 	return &value
 }
+
+// TestEditCompleteAndDeleteTasksOverHTTP describes: Edit complete and delete tasks over HTTP
+//
+// PATCH edits text or completion and DELETE returns the soft-deleted task and hides it after restart.
+func TestEditCompleteAndDeleteTasksOverHTTP(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
