@@ -35,4 +35,9 @@ Full command: `go test -race -count=1 ./...`. Exit 0; `internal/server`, `intern
 
 The test selects an ephemeral loopback port by reserving and releasing it before starting the child, so the documented small bind race remains. Nil factories intentionally return 501; REST and MCP implementations are outside this command startup cycle.
 
-Next: Test Agent independently reruns the unchanged focused test and race suite. Preserve tests and record any discrepancy before further changes.
+## Test Agent independent GREEN evidence
+Test Agent independently reran `go test -count=1 -run '^TestCommandStartsServerAndReportsConfigurationErrors$' -v ./internal/server`: exit 0. The test rebuilt the command binary, observed readiness, verified the temporary 501/404 routes and initialized snapshot, then checked nonzero exits with diagnostic output for empty data, malformed address and corrupt JSON; the corrupt file remained byte-for-byte unchanged.
+
+Test Agent independently ran `go test -race -count=1 ./...`: exit 0. `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files. No tests or product code were changed during this independent run.
+
+The small bind race from reserving and releasing an ephemeral loopback port remains documented. Nil factories intentionally return 501; REST and MCP implementations remain outside this command startup cycle.
