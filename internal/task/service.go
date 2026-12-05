@@ -1,10 +1,16 @@
 package task
 
 import (
+	"errors"
 	"time"
 
 	"github.com/mirzawho/example/internal/domain"
 	"github.com/mirzawho/example/internal/storage"
+)
+
+var (
+	errEditNotImplemented         = errors.New("task edit not implemented")
+	errSetCompletedNotImplemented = errors.New("task set completed not implemented")
 )
 
 // Service implements task operations using the shared storage store.
@@ -40,4 +46,16 @@ func (s *Service) Create(text string, completed bool) (domain.Task, error) {
 		return domain.Task{}, err
 	}
 	return created, nil
+}
+
+// Edit is not implemented yet; it returns an explicit error until task editing
+// is developed in its own TDD cycle.
+func (s *Service) Edit(id int64, text string, completed *bool) (domain.Task, error) {
+	return domain.Task{}, errEditNotImplemented
+}
+
+// SetCompleted is not implemented yet; it returns an explicit error until
+// completion changes are developed in their own TDD cycle.
+func (s *Service) SetCompleted(id int64, completed bool) (domain.Task, error) {
+	return domain.Task{}, errSetCompletedNotImplemented
 }
