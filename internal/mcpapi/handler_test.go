@@ -902,3 +902,11 @@ func TestIdleMCPSessionsExpireWhileActiveSessionsPersist(t *testing.T) {
 		t.Errorf("active session did not survive periodic successful requests: %v", err)
 	}
 }
+
+// TestMCPValidatesBrowserOriginsBeforeSessionCreation describes: MCP validates browser origins before session creation
+//
+// MCP accepts no Origin or same-origin requests and rejects foreign or malformed origins before creating a session.
+func TestMCPValidatesBrowserOriginsBeforeSessionCreation(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
