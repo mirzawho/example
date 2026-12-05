@@ -14,3 +14,6 @@ Test Agent ran `go test -race -count=1 -run '^TestConcurrentUpdatesPreserveAllCh
 
 ## Next actions
 Senior independently verifies this behavioral RED before Developer implements minimal same-instance synchronization. The approved test must not be changed. Independent verification after GREEN is required.
+
+## Senior RED review and Developer handoff
+Senior independently ran the focused race command on `649e5fd`: exit 1; final and reopened NextID were 3 instead of 25, demonstrating lost updates. No memory race warning appeared; that does not make the logical result correct. RED approved. Developer: serialize each read-modify-write on the same Store instance, ensure Read and Update locking cannot deadlock, preserve approved tests, run the focused race command and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns without modifying tests.
