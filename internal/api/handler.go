@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,8 +14,24 @@ import (
 )
 
 type createRequest struct {
-	Text      *string `json:"text"`
-	Completed *bool   `json:"completed"`
+	Text      *string      `json:"text"`
+	Completed optionalBool `json:"completed"`
+}
+
+type optionalBool struct {
+	Value   bool
+	Present bool
+}
+
+func (value *optionalBool) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("null is not a boolean")
+	}
+	if err := json.Unmarshal(data, &value.Value); err != nil {
+		return err
+	}
+	value.Present = true
+	return nil
 }
 
 type paginationResponse struct {
@@ -71,11 +88,15 @@ func handleTaskMutation(w http.ResponseWriter, r *http.Request, service *task.Se
 	switch r.Method {
 	case http.MethodPatch:
 		var input createRequest
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Text == nil {
+		if err := decodeJSONBody(r, &input); err != nil || input.Text == nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body")
 			return
 		}
-		updated, err := service.Edit(id, *input.Text, input.Completed)
+		var completed *bool
+		if input.Completed.Present {
+			completed = &input.Completed.Value
+		}
+		updated, err := service.Edit(id, *input.Text, completed)
 		if err != nil {
 			writeTaskError(w, err)
 			return
@@ -101,13 +122,13 @@ func handleCompletionMutation(w http.ResponseWriter, r *http.Request, service *t
 		return
 	}
 	var input struct {
-		Completed *bool `json:"completed"`
+		Completed optionalBool `json:"completed"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Completed == nil {
+	if err := decodeJSONBody(r, &input); err != nil || !input.Completed.Present {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	updated, err := service.SetCompleted(id, *input.Completed)
+	updated, err := service.SetCompleted(id, input.Completed.Value)
 	if err != nil {
 		writeTaskError(w, err)
 		return
@@ -143,13 +164,13 @@ func writeData(w http.ResponseWriter, status int, value any) {
 
 func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
 	var input createRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Text == nil {
+	if err := decodeJSONBody(r, &input); err != nil || input.Text == nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	completed := false
-	if input.Completed != nil {
-		completed = *input.Completed
+	if input.Completed.Present {
+		completed = input.Completed.Value
 	}
 	created, err := service.Create(*input.Text, completed)
 	if err != nil {
@@ -245,4 +266,20 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func decodeJSONBody(r *http.Request, destination any) error {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return errors.New("multiple JSON values")
+		}
+		return err
+	}
+	return nil
 }

@@ -22,4 +22,13 @@ Rejected requests that were incorrectly accepted and changed storage:
 
 Other tested behavior passed: malformed/root-type/missing-required/wrong-type bodies; nonnumeric, zero, negative and overflow IDs; invalid boolean/date/page/perpage and reversed date filters; missing/deleted IDs map to JSON 404; known-route unsupported methods map to JSON 405; and valid GET/POST/PATCH/DELETE against corrupt storage map to generic JSON 500 responses without changing bytes or exposing the storage error text. Each invalid request was isolated by restoring the original valid snapshot before the next case.
 
-No product files were changed. Senior independently reviews the concrete failures before a minimal fix; preserve tests, then Test Agent independently reruns focused and race suites. Other future interface coverage is outside this handoff.
+No product files were changed during the RED run. Senior reviewed these concrete failures before implementation.
+
+## Developer GREEN evidence
+Developer added strict JSON body decoding for POST/PATCH requests: unknown fields are rejected, exactly one JSON value is required, and `optionalBool` distinguishes an omitted optional field from an explicit `null`. Required text/completion fields and all existing query/path checks continue to return JSON 400 without mutating storage. Storage failures remain generic JSON 500 responses without exposing internal details. No tests were changed.
+
+Focused command: `go test -count=1 -run '^TestRejectInvalidRESTInputAndMapErrors$' -v ./internal/api`. Exit 0; all malformed, wrong-type, missing/null, unknown-field and trailing-value cases returned 400 without changing the snapshot; invalid IDs/queries, reversed dates, missing/deleted tasks, unsupported methods and corrupt-storage error mapping also passed.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Next: Test Agent independently reruns the unchanged focused test and race suite. No other interface behavior is included in this handoff.
