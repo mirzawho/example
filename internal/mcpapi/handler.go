@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mirzawho/example/internal/domain"
@@ -148,9 +150,16 @@ func NewWithSessionTimeout(service *task.Service, timeout time.Duration) http.Ha
 		return nil, taskOutput{Data: deleted}, nil
 	})
 
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+	streamableHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, &mcp.StreamableHTTPOptions{SessionTimeout: timeout})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !validOrigin(r) {
+			http.Error(w, "forbidden origin", http.StatusForbidden)
+			return
+		}
+		streamableHandler.ServeHTTP(w, r)
+	})
 }
 
 func registerCatalog(server *mcp.Server) {
@@ -196,4 +205,30 @@ func mutationError(err error) error {
 		return toolError("task not found")
 	}
 	return toolError("unable to update task")
+}
+
+func validOrigin(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	if len(origins) == 0 {
+		return true
+	}
+	if len(origins) != 1 {
+		return false
+	}
+	value := origins[0]
+	if strings.ContainsAny(value, ",?#") {
+		return false
+	}
+	origin, err := url.Parse(value)
+	if err != nil || origin.Opaque != "" || origin.User != nil || origin.Host == "" || origin.Hostname() == "" || origin.Path != "" || origin.RawPath != "" || origin.RawQuery != "" || origin.Fragment != "" {
+		return false
+	}
+	if !strings.EqualFold(origin.Scheme, "http") && !strings.EqualFold(origin.Scheme, "https") {
+		return false
+	}
+	requestScheme := "http"
+	if r.TLS != nil {
+		requestScheme = "https"
+	}
+	return strings.EqualFold(origin.Scheme, requestScheme) && strings.EqualFold(origin.Host, r.Host)
 }

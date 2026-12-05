@@ -14,6 +14,19 @@ For all MCP HTTP requests, no Origin is allowed for non-browser clients; a singl
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds assertions and reports actual RED/pass; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. This does not claim reverse-proxy compatibility or authenticate callers.
 
+## Developer GREEN evidence
+Wrapped the official Streamable HTTP handler with direct-request Origin validation. Requests without Origin remain allowed. A single Origin is parsed and accepted only when it is a valid HTTP(S) serialized origin whose scheme matches the direct TLS state and whose host matches `Request.Host`; malformed values, `null`, multiple values, foreign scheme/host, path/query/fragment/userinfo forms, and comma-combined values are rejected with HTTP 403 before reaching the SDK. No forwarded headers are consulted. Valid requests continue to the SDK handler, retaining its localhost DNS-rebinding protection. Tests were not changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPValidatesBrowserOriginsBeforeSessionCreation$' -count=1 -v`
+
+Result: PASS for missing Origin, same-origin HTTP and HTTPS, foreign origin, wrong scheme/port, malformed and null Origin, multiple Origin values, and spoofed forwarded headers. Allowed cases initialized and received session IDs; denied cases returned 403 without session IDs.
+
+Full command: `go test -race -count=1 ./...`
+
+Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task`; `cmd/example` and `internal/domain` have no test files.
+
+Limitation: reverse-proxy deployments that change scheme or host are intentionally unsupported by this policy; forwarded headers are not trusted. Origin validation is not caller authentication.
+
 ## Test Agent RED evidence
 
 Implemented `TestMCPValidatesBrowserOriginsBeforeSessionCreation` with raw, valid Streamable HTTP `initialize` POST requests against the actual task service. The test checks the response status and `Mcp-Session-Id`; it exercises no-Origin HTTP, same-origin HTTP, and trusted-client same-origin HTTPS controls, plus foreign, wrong-scheme, wrong-port, malformed, literal `null`, multiple Origin values, and foreign Origin with spoofed `Forwarded`/`X-Forwarded-*` headers.
