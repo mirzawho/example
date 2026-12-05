@@ -95,3 +95,11 @@ func TestMCPClientDiscoversCatalogOverHTTP(t *testing.T) {
 		t.Errorf("catalog result %q does not include its name and advertised description %q", resultText, catalog.Description)
 	}
 }
+
+// TestMCPCreateAndListTasksWithFilters describes: MCP create and list tasks with filters
+//
+// The official MCP client calls create_task and list_tasks against the shared task service and persistent storage.
+func TestMCPCreateAndListTasksWithFilters(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
