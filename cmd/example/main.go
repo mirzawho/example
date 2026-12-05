@@ -2,15 +2,22 @@ package main
 
 import (
 	"flag"
-	"fmt"
-	"os"
+	"log"
+	"net/http"
+
+	"github.com/mirzawho/example/internal/server"
 )
 
 func main() {
-	_ = flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
-	_ = flag.String("data", "tasks.json", "task snapshot path")
+	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
+	dataPath := flag.String("data", "tasks.json", "task snapshot path")
 	flag.Parse()
 
-	fmt.Fprintln(os.Stderr, "command startup not implemented")
-	os.Exit(1)
+	handler, err := server.New(*dataPath, nil, nil)
+	if err != nil {
+		log.Fatalf("initialize server: %v", err)
+	}
+	if err := http.ListenAndServe(*addr, handler); err != nil {
+		log.Fatalf("serve HTTP: %v", err)
+	}
 }

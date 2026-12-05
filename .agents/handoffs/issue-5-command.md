@@ -26,4 +26,13 @@ Focused command after correcting the helper: `go test -count=1 -run '^TestComman
 
 Because startup terminated at the readiness check, route status assertions, initialized snapshot checks, the empty `-data`, malformed `-addr`, corrupt-storage diagnostics and corrupt-byte preservation checks were not reached in this RED run. They remain implemented for the GREEN run. No product files were changed.
 
-Senior independently reviews this RED before minimum executable startup implementation. Preserve tests; Test Agent independently reruns focused and race suite afterward.
+## Developer GREEN evidence
+Developer implemented the command flags with the documented defaults, initializes the shared server through `server.New` using nil API/MCP factories, then calls `http.ListenAndServe`. Initialization and listen errors are reported to stderr with nonzero exit through `log.Fatalf`. No test files were changed.
+
+Focused command: `go test -count=1 -run '^TestCommandStartsServerAndReportsConfigurationErrors$' -v ./internal/server`. Exit 0; the command binary became ready, served the expected temporary 501/404 routes, initialized an empty snapshot, rejected empty data, rejected the malformed listen address, and rejected corrupt storage while preserving its bytes.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+The test selects an ephemeral loopback port by reserving and releasing it before starting the child, so the documented small bind race remains. Nil factories intentionally return 501; REST and MCP implementations are outside this command startup cycle.
+
+Next: Test Agent independently reruns the unchanged focused test and race suite. Preserve tests and record any discrepancy before further changes.
