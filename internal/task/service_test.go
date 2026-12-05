@@ -977,14 +977,191 @@ func TestListAndDeletePropagateStorageErrors(t *testing.T) {
 //
 // A fresh process observes the hidden deleted task and its persisted tombstone after the deleting process exits.
 func TestSoftDeleteSurvivesProcessRestart(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const modeEnv = "EXAMPLE_SOFT_DELETE_RESTART_MODE"
+	const pathEnv = "EXAMPLE_SOFT_DELETE_RESTART_PATH"
+	if mode := os.Getenv(modeEnv); mode != "" {
+		path := os.Getenv(pathEnv)
+		store, err := storage.Open(path)
+		if err != nil {
+			t.Fatalf("open task store in %s helper: %v", mode, err)
+		}
+		service := task.New(store)
+		switch mode {
+		case "write":
+			created, err := service.Create("deleted before restart", false)
+			if err != nil {
+				t.Fatalf("create task in writer process: %v", err)
+			}
+			if created.ID != 1 {
+				t.Fatalf("created task ID = %d, want 1", created.ID)
+			}
+			deleted, err := service.Delete(created.ID)
+			if err != nil {
+				t.Fatalf("delete task in writer process: %v", err)
+			}
+			want := created
+			want.Deleted = true
+			want.DeletedAt = deleted.DeletedAt
+			assertCreatedTask(t, "writer deleted task", deleted, want)
+			if deleted.DeletedAt == nil || deleted.DeletedAt.Location() != time.UTC {
+				t.Fatalf("writer DeletedAt = %v, want non-nil UTC timestamp", deleted.DeletedAt)
+			}
+		case "read":
+			if _, err := service.Get(1); !errors.Is(err, task.ErrNotFound) {
+				t.Fatalf("Get deleted task in fresh reader process error = %v, want ErrNotFound", err)
+			}
+			page, err := service.List(task.Filter{}, 0, 0)
+			if err != nil {
+				t.Fatalf("List in fresh reader process: %v", err)
+			}
+			assertListPage(t, "List in fresh reader process", page, []int64{}, 1, 25, 0, false)
+
+			snapshot, err := store.Read()
+			if err != nil {
+				t.Fatalf("read raw snapshot in fresh process: %v", err)
+			}
+			if len(snapshot.Tasks) != 1 {
+				t.Fatalf("persisted task count after restart = %d, want 1", len(snapshot.Tasks))
+			}
+			persisted := snapshot.Tasks[0]
+			if persisted.ID != 1 || persisted.Text != "deleted before restart" {
+				t.Errorf("persisted task identity = (%d, %q), want (1, %q)", persisted.ID, persisted.Text, "deleted before restart")
+			}
+			if !persisted.Deleted {
+				t.Error("persisted task Deleted = false, want true")
+			}
+			if persisted.DeletedAt == nil {
+				t.Fatal("persisted DeletedAt = nil, want deletion timestamp")
+			}
+			if persisted.DeletedAt.Location() != time.UTC {
+				t.Errorf("persisted DeletedAt location = %s, want UTC", persisted.DeletedAt.Location())
+			}
+			if snapshot.NextID != 2 {
+				t.Errorf("snapshot NextID after restart = %d, want 2", snapshot.NextID)
+			}
+		default:
+			t.Fatalf("unknown soft-delete restart helper mode %q", mode)
+		}
+		return
+	}
+
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	for _, mode := range []string{"write", "read"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSoftDeleteSurvivesProcessRestart$")
+		cmd.Env = append(os.Environ(), modeEnv+"="+mode, pathEnv+"="+path)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s helper process failed: %v\n%s", mode, err, output)
+		}
+	}
 }
 
 // TestConcurrentListAndDeleteRemainConsistent describes: Concurrent list and delete remain consistent
 //
 // Concurrent list and delete operations on a shared store return consistent snapshots under the race detector.
 func TestConcurrentListAndDeleteRemainConsistent(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const deleteWorkers = 12
+	const listWorkers = 3
+	const listIterations = 20
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+	for id := 0; id < deleteWorkers; id++ {
+		created, err := service.Create(fmt.Sprintf("task-%02d", id+1), false)
+		if err != nil {
+			t.Fatalf("create task %d: %v", id+1, err)
+		}
+		if created.ID != int64(id+1) {
+			t.Fatalf("created task ID = %d, want %d", created.ID, id+1)
+		}
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, deleteWorkers+listWorkers*listIterations*(5+3*deleteWorkers))
+	var wg sync.WaitGroup
+	wg.Add(deleteWorkers + listWorkers)
+	for id := 1; id <= deleteWorkers; id++ {
+		go func(id int64) {
+			defer wg.Done()
+			<-start
+			deleted, err := service.Delete(id)
+			if err != nil {
+				errs <- fmt.Errorf("delete task %d: %w", id, err)
+				return
+			}
+			if deleted.ID != id || !deleted.Deleted || deleted.DeletedAt == nil {
+				errs <- fmt.Errorf("Delete(%d) returned inconsistent task %#v", id, deleted)
+			}
+		}(int64(id))
+	}
+	for worker := 0; worker < listWorkers; worker++ {
+		go func(worker int) {
+			defer wg.Done()
+			<-start
+			for iteration := 0; iteration < listIterations; iteration++ {
+				page, err := service.List(task.Filter{}, 1, 100)
+				if err != nil {
+					errs <- fmt.Errorf("list worker %d iteration %d: %w", worker, iteration, err)
+					continue
+				}
+				if page.Page != 1 || page.PerPage != 100 || page.HasNext {
+					errs <- fmt.Errorf("list worker %d iteration %d metadata = (%d, %d, %t), want (1, 100, false)", worker, iteration, page.Page, page.PerPage, page.HasNext)
+				}
+				if page.Tasks == nil {
+					errs <- fmt.Errorf("list worker %d iteration %d Tasks = nil", worker, iteration)
+				}
+				if page.Count != len(page.Tasks) {
+					errs <- fmt.Errorf("list worker %d iteration %d Count = %d, returned %d tasks", worker, iteration, page.Count, len(page.Tasks))
+				}
+				seen := make(map[int64]bool, len(page.Tasks))
+				var previousID int64
+				for _, listed := range page.Tasks {
+					if listed.Deleted || listed.DeletedAt != nil {
+						errs <- fmt.Errorf("list worker %d iteration %d included deleted task %d", worker, iteration, listed.ID)
+					}
+					if seen[listed.ID] {
+						errs <- fmt.Errorf("list worker %d iteration %d repeated task ID %d", worker, iteration, listed.ID)
+					}
+					if previousID != 0 && listed.ID <= previousID {
+						errs <- fmt.Errorf("list worker %d iteration %d IDs not ascending at %d after %d", worker, iteration, listed.ID, previousID)
+					}
+					seen[listed.ID] = true
+					previousID = listed.ID
+				}
+			}
+		}(worker)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent task operation: %v", err)
+	}
+
+	finalPage, err := service.List(task.Filter{}, 1, 100)
+	if err != nil {
+		t.Fatalf("List after concurrent deletes: %v", err)
+	}
+	assertListPage(t, "List after concurrent deletes", finalPage, []int64{}, 1, 100, 0, false)
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read snapshot after concurrent deletes: %v", err)
+	}
+	if snapshot.NextID != deleteWorkers+1 {
+		t.Errorf("snapshot NextID = %d, want %d", snapshot.NextID, deleteWorkers+1)
+	}
+	if len(snapshot.Tasks) != deleteWorkers {
+		t.Fatalf("persisted task count = %d, want %d tombstones", len(snapshot.Tasks), deleteWorkers)
+	}
+	for _, persisted := range snapshot.Tasks {
+		if !persisted.Deleted {
+			t.Errorf("persisted task %d Deleted = false, want tombstone", persisted.ID)
+		}
+		if persisted.DeletedAt == nil || persisted.DeletedAt.Location() != time.UTC {
+			t.Errorf("persisted task %d DeletedAt = %v, want UTC timestamp", persisted.ID, persisted.DeletedAt)
+		}
+	}
 }
