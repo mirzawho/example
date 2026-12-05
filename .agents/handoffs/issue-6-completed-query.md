@@ -1,5 +1,8 @@
 # Issue 6: completed query and OpenAPI consistency
 
+## Senior review and GREEN handoff
+Senior independently ran `go test ./internal/api -run '^(TestCompletionFilterAcceptsOnlyDocumentedValues|TestOpenAPIDocumentsRESTContract)$' -count=1 -v` at `6a73550`: six undocumented values returned 200 rather than 400, while documented values passed; OpenAPI schema was boolean without the required literal-null option. The targeted earlier test correction was explicitly approved. RED approved. Developer corrects query parsing and schema to the documented exact string enum without changing tests; run focused and full race suite, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent GREEN.
 
