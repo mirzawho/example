@@ -8,6 +8,8 @@ import (
 	"github.com/mirzawho/example/internal/domain"
 )
 
+var errUpdateNotImplemented = errors.New("storage update not implemented")
+
 // Store holds the path to a persisted snapshot.
 type Store struct {
 	path string
@@ -44,4 +46,10 @@ func (s *Store) Read() (domain.Snapshot, error) {
 		return domain.Snapshot{}, err
 	}
 	return snapshot, nil
+}
+
+// Update is not implemented yet; it returns an explicit error until the
+// update behavior is developed in its own TDD cycle.
+func (s *Store) Update(func(*domain.Snapshot) error) error {
+	return errUpdateNotImplemented
 }
