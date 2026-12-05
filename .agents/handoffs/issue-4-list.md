@@ -37,4 +37,8 @@ Developer ran `go test -count=1 -run '^Test(ListFiltersLiveTasksInclusivelyInIDO
 Storage-error propagation is listed for a later cycle in the handoff contract and is not claimed by this List scenario.
 
 ## Next action
-Test Agent independently reruns the focused List tests and full race suite without editing tests; Senior reviews that evidence.
+Test Agent independently reran `go test -count=1 -run '^Test(ListFiltersLiveTasksInclusivelyInIDOrder|ListPaginatesFilteredResults)$' -v ./internal/task`: exit 0; both tests and all seven filter subtests and four invalid-argument subtests passed. The assertions cover filtered ordering, inclusive bounds, deleted exclusion, page defaults and limits, disjoint pagination/no duplicates, filtered count and has-next metadata, non-nil empty out-of-range results, equal bounds, and max-int page handling.
+
+Test Agent independently ran `go test -race -count=1 ./...`: exit 0. `internal/domain` had no test files; `internal/storage` and `internal/task` passed under the race detector. No test or product files were changed during this independent GREEN run.
+
+Senior reviews the independent evidence; storage-error propagation remains outside this List scenario and is not claimed here.
