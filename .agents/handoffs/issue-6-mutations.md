@@ -1,5 +1,8 @@
 # Issue 6: REST edit, completion and delete
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^TestEditCompleteAndDeleteTasksOverHTTP$' -v ./internal/api` at `d35c38f`: POST succeeds and the first PATCH gets 404 rather than 200; later mutation/persistence checks were not reached. RED approved. Developer implements only the approved PATCH/DELETE contract without changing tests; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests. Full invalid-input coverage is a later cycle.
+
 ## From / To
 Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
