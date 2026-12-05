@@ -548,14 +548,190 @@ func restartExpectedSnapshot() domain.Snapshot {
 //
 // Read and Update reject malformed snapshot structure or inconsistent identifiers and preserve the original file.
 func TestRejectInvalidStoredSnapshotsWithoutMutation(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	tests := []struct {
+		name    string
+		fixture string
+		valid   bool
+		want    domain.Snapshot
+	}{
+		{name: "empty object", fixture: `{}`},
+		{name: "null snapshot", fixture: `null`},
+		{name: "missing tasks", fixture: `{"nextId":1}`},
+		{name: "null tasks", fixture: `{"tasks":null,"nextId":1}`},
+		{name: "missing next ID", fixture: `{"tasks":[]}`},
+		{name: "zero next ID", fixture: `{"tasks":[],"nextId":0}`},
+		{name: "negative next ID", fixture: `{"tasks":[],"nextId":-1}`},
+		{name: "fractional next ID", fixture: `{"tasks":[],"nextId":1.5}`},
+		{name: "zero deleted task ID", fixture: `{"tasks":[{"id":0,"deleted":true}],"nextId":1}`},
+		{name: "negative deleted task ID", fixture: `{"tasks":[{"id":-1,"deleted":true}],"nextId":1}`},
+		{name: "duplicate ID including deleted task", fixture: `{"tasks":[{"id":2,"deleted":true},{"id":2}],"nextId":3}`},
+		{name: "next ID equal to deleted task ID", fixture: `{"tasks":[{"id":2,"deleted":true}],"nextId":2}`},
+		{name: "next ID below deleted task ID", fixture: `{"tasks":[{"id":2,"deleted":true}],"nextId":1}`},
+		{
+			name:    "valid empty snapshot",
+			fixture: `{"tasks":[],"nextId":1}`,
+			valid:   true,
+			want:    domain.Snapshot{Tasks: []domain.Task{}, NextID: 1},
+		},
+		{
+			name:    "valid noncontiguous IDs including deleted task",
+			fixture: `{"tasks":[{"id":2,"deleted":true},{"id":6}],"nextId":7}`,
+			valid:   true,
+			want: domain.Snapshot{
+				Tasks:  []domain.Task{{ID: 2, Deleted: true}, {ID: 6}},
+				NextID: 7,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "snapshot.json")
+			if err := os.WriteFile(path, []byte(tt.fixture), 0o600); err != nil {
+				t.Fatalf("write snapshot fixture: %v", err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read snapshot fixture: %v", err)
+			}
+
+			store, openErr := storage.Open(path)
+			if openErr != nil {
+				if tt.valid {
+					t.Fatalf("open valid snapshot: %v", openErr)
+				}
+				assertFileBytesEqual(t, "snapshot after rejected Open", path, before)
+				return
+			}
+			assertFileBytesEqual(t, "snapshot after Open", path, before)
+
+			if tt.valid {
+				got, err := store.Read()
+				if err != nil {
+					t.Fatalf("read valid snapshot: %v", err)
+				}
+				assertSnapshotEqual(t, "valid snapshot", got, tt.want)
+				return
+			}
+
+			if _, err := store.Read(); err == nil {
+				t.Error("Read error = nil, want invalid stored snapshot error")
+			}
+			assertFileBytesEqual(t, "snapshot after rejected Read", path, before)
+
+			callbackCalled := false
+			updateErr := store.Update(func(snapshot *domain.Snapshot) error {
+				callbackCalled = true
+				snapshot.NextID = 42
+				return nil
+			})
+			if updateErr == nil {
+				t.Error("Update error = nil, want invalid stored snapshot error")
+			}
+			if callbackCalled {
+				t.Error("Update callback ran for an invalid stored snapshot")
+			}
+			assertFileBytesEqual(t, "snapshot after rejected Update", path, before)
+		})
+	}
 }
 
 // TestRejectInvalidSnapshotUpdatesWithoutMutation describes: Reject invalid snapshot updates without mutation
 //
 // Updates that violate snapshot identifier invariants fail and leave the prior file unchanged.
 func TestRejectInvalidSnapshotUpdatesWithoutMutation(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	mutations := []struct {
+		name   string
+		change func(*domain.Snapshot)
+	}{
+		{
+			name: "nil tasks",
+			change: func(snapshot *domain.Snapshot) {
+				snapshot.Tasks = nil
+			},
+		},
+		{
+			name: "zero task ID",
+			change: func(snapshot *domain.Snapshot) {
+				snapshot.Tasks[0].ID = 0
+			},
+		},
+		{
+			name: "duplicate IDs",
+			change: func(snapshot *domain.Snapshot) {
+				snapshot.Tasks[1].ID = snapshot.Tasks[0].ID
+			},
+		},
+		{
+			name: "next ID equal to maximum task ID",
+			change: func(snapshot *domain.Snapshot) {
+				snapshot.NextID = 6
+			},
+		},
+		{
+			name: "next ID below maximum task ID",
+			change: func(snapshot *domain.Snapshot) {
+				snapshot.NextID = 5
+			},
+		},
+	}
+
+	for _, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			const fixture = `{"tasks":[{"id":2,"deleted":true},{"id":6}],"nextId":7}`
+			path := filepath.Join(t.TempDir(), "snapshot.json")
+			if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+				t.Fatalf("write valid snapshot fixture: %v", err)
+			}
+			store, err := storage.Open(path)
+			if err != nil {
+				t.Fatalf("open valid snapshot: %v", err)
+			}
+			beforeBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read initial snapshot bytes: %v", err)
+			}
+			beforeSnapshot, err := store.Read()
+			if err != nil {
+				t.Fatalf("read initial snapshot: %v", err)
+			}
+
+			callbackCalled := false
+			updateErr := store.Update(func(snapshot *domain.Snapshot) error {
+				callbackCalled = true
+				mutation.change(snapshot)
+				return nil
+			})
+			if !callbackCalled {
+				t.Fatal("Update callback was not called for a valid stored snapshot")
+			}
+			if updateErr == nil {
+				t.Error("Update error = nil, want invalid callback result error")
+			}
+
+			afterBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read snapshot bytes after rejected update: %v", err)
+			}
+			if !reflect.DeepEqual(afterBytes, beforeBytes) {
+				t.Errorf("snapshot bytes changed after rejected update: before %q, after %q", beforeBytes, afterBytes)
+			}
+			afterSnapshot, err := store.Read()
+			if err != nil {
+				t.Fatalf("read snapshot after rejected update: %v", err)
+			}
+			assertSnapshotEqual(t, "snapshot after rejected update", afterSnapshot, beforeSnapshot)
+		})
+	}
+}
+
+func assertFileBytesEqual(t *testing.T, label, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s differ: want %q, got %q", label, want, got)
+	}
 }
