@@ -470,3 +470,11 @@ func assertAPITimeWithin(t *testing.T, label string, got, before, after time.Tim
 		t.Errorf("%s = %s, want within [%s, %s]", label, got, before, after)
 	}
 }
+
+// TestRejectInvalidRESTInputAndMapErrors describes: Reject invalid REST input and map errors
+//
+// Invalid requests, absent tasks, unsupported methods and storage failures return the documented JSON status without mutating data.
+func TestRejectInvalidRESTInputAndMapErrors(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
