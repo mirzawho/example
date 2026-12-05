@@ -1,5 +1,8 @@
 # Issue 6: malformed query and exact body keys
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^Test(RejectMalformedAndDuplicateRESTQueries|RejectCaseVariantRESTBodyKeys)$' ./internal/api` at `a6518f7`: invalid percent encoding and duplicate query names were accepted, including mutations, and case-variant body keys were accepted. Some tests show changed stored bytes. RED approved. Developer implements approved query and exact-key checks and documents duplicate policy in OpenAPI without changing tests; run focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent GREEN.
 
