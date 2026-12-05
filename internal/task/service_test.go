@@ -1,7 +1,12 @@
 package task_test
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -279,22 +284,222 @@ func assertTransitionTimeWithin(t *testing.T, label string, got, before, after t
 //
 // Get, Edit, and SetCompleted return ErrNotFound for invalid, absent, or soft-deleted IDs without changing stored data.
 func TestGetAndMutationsRejectAbsentOrDeletedTasks(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const fixture = `{"tasks":[{"id":1,"text":"live task","completed":false,"createdAt":"2026-12-05T10:30:00Z","completedAt":null,"deleted":false,"deletedAt":null},{"id":2,"text":"deleted task","completed":true,"createdAt":"2026-12-05T10:31:00Z","completedAt":"2026-12-05T10:32:00Z","deleted":true,"deletedAt":"2026-12-05T10:33:00Z"}],"nextId":3}`
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatalf("write task fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial task bytes: %v", err)
+	}
+
+	live, err := service.Get(1)
+	if err != nil {
+		t.Errorf("Get live task error = %v, want nil", err)
+	} else {
+		assertCreatedTask(t, "live task", live, domain.Task{
+			ID:        1,
+			Text:      "live task",
+			Completed: false,
+			CreatedAt: time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC),
+			Deleted:   false,
+		})
+	}
+
+	for _, id := range []int64{0, -1, 999, 2} {
+		if _, err := service.Get(id); !errors.Is(err, task.ErrNotFound) {
+			t.Errorf("Get(%d) error = %v, want ErrNotFound", id, err)
+		}
+		if _, err := service.Edit(id, "changed", nil); !errors.Is(err, task.ErrNotFound) {
+			t.Errorf("Edit(%d) error = %v, want ErrNotFound", id, err)
+		}
+		if _, err := service.SetCompleted(id, true); !errors.Is(err, task.ErrNotFound) {
+			t.Errorf("SetCompleted(%d) error = %v, want ErrNotFound", id, err)
+		}
+	}
+
+	assertTaskFileBytesEqual(t, "task fixture after lookups and rejected mutations", path, before)
 }
 
 // TestTaskOperationsPropagateStorageErrors describes: Task operations propagate storage errors
 //
 // Task operations report storage failures without reporting success or altering corrupted data.
 func TestTaskOperationsPropagateStorageErrors(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+	const corrupt = `{"tasks":[`
+	if err := os.WriteFile(path, []byte(corrupt), 0o600); err != nil {
+		t.Fatalf("write corrupt task data: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read corrupt task bytes: %v", err)
+	}
+
+	if _, err := store.Read(); err == nil {
+		t.Fatal("direct storage Read error = nil, want JSON syntax error")
+	} else {
+		var syntaxErr *json.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Fatalf("direct storage Read error = %T (%v), want JSON syntax error", err, err)
+		}
+	}
+
+	operations := []struct {
+		name string
+		call func() (domain.Task, error)
+	}{
+		{name: "Create", call: func() (domain.Task, error) { return service.Create("new task", false) }},
+		{name: "Get", call: func() (domain.Task, error) { return service.Get(1) }},
+		{name: "Edit", call: func() (domain.Task, error) { return service.Edit(1, "changed", nil) }},
+		{name: "SetCompleted", call: func() (domain.Task, error) { return service.SetCompleted(1, true) }},
+	}
+	for _, operation := range operations {
+		got, err := operation.call()
+		if err == nil {
+			t.Errorf("%s error = nil, want storage JSON error (returned task %#v)", operation.name, got)
+			continue
+		}
+		if errors.Is(err, task.ErrNotFound) {
+			t.Errorf("%s error = %v, want propagated storage error rather than ErrNotFound", operation.name, err)
+		}
+		var syntaxErr *json.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Errorf("%s error = %T (%v), want propagated JSON syntax error", operation.name, err, err)
+		}
+	}
+
+	assertTaskFileBytesEqual(t, "corrupt task bytes after failed operations", path, before)
 }
 
 // TestConcurrentTaskCreationAssignsUniqueIDs describes: Concurrent task creation assigns unique IDs
 //
 // Concurrent Create calls through a shared store persist unique increasing IDs without lost tasks.
 func TestConcurrentTaskCreationAssignsUniqueIDs(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const workers = 24
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+
+	start := make(chan struct{})
+	type result struct {
+		worker int
+		task   domain.Task
+	}
+	results := make(chan result, workers)
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for worker := 0; worker < workers; worker++ {
+		go func(worker int) {
+			defer wg.Done()
+			<-start
+			created, err := service.Create(fmt.Sprintf("task-%02d", worker), false)
+			if err != nil {
+				errs <- fmt.Errorf("worker %d Create: %w", worker, err)
+				return
+			}
+			results <- result{worker: worker, task: created}
+		}(worker)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent creation failed: %v", err)
+	}
+
+	byID := make(map[int64]domain.Task, workers)
+	texts := make(map[string]bool, workers)
+	successfulCreates := 0
+	for result := range results {
+		successfulCreates++
+		created := result.task
+		if created.ID < 1 || created.ID > workers {
+			t.Errorf("worker %d received ID %d, want range [1,%d]", result.worker, created.ID, workers)
+		}
+		if previous, exists := byID[created.ID]; exists {
+			t.Errorf("duplicate task ID %d for texts %q and %q", created.ID, previous.Text, created.Text)
+		}
+		byID[created.ID] = created
+		texts[created.Text] = true
+	}
+	if successfulCreates != workers {
+		t.Errorf("number of successful creates = %d, want %d", successfulCreates, workers)
+	}
+	for id := int64(1); id <= workers; id++ {
+		if _, exists := byID[id]; !exists {
+			t.Errorf("task ID %d missing from complete sequence", id)
+		}
+	}
+	if len(texts) != workers {
+		t.Errorf("number of unique task texts = %d, want %d", len(texts), workers)
+	}
+
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read task snapshot after concurrent creates: %v", err)
+	}
+	if snapshot.NextID != workers+1 {
+		t.Errorf("snapshot NextID = %d, want %d", snapshot.NextID, workers+1)
+	}
+	if len(snapshot.Tasks) != workers {
+		t.Fatalf("persisted task count = %d, want %d", len(snapshot.Tasks), workers)
+	}
+	for _, persisted := range snapshot.Tasks {
+		created, exists := byID[persisted.ID]
+		if !exists {
+			t.Errorf("persisted unexpected task ID %d", persisted.ID)
+			continue
+		}
+		assertCreatedTask(t, "persisted concurrent task", persisted, created)
+	}
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened task snapshot: %v", err)
+	}
+	if afterReopen.NextID != workers+1 {
+		t.Errorf("reopened NextID = %d, want %d", afterReopen.NextID, workers+1)
+	}
+	if len(afterReopen.Tasks) != workers {
+		t.Fatalf("reopened task count = %d, want %d", len(afterReopen.Tasks), workers)
+	}
+	for _, persisted := range afterReopen.Tasks {
+		created, exists := byID[persisted.ID]
+		if !exists {
+			t.Errorf("reopened unexpected task ID %d", persisted.ID)
+			continue
+		}
+		assertCreatedTask(t, "reopened concurrent task", persisted, created)
+	}
+}
+
+func assertTaskFileBytesEqual(t *testing.T, label, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("%s changed: want %q, got %q", label, want, got)
+	}
 }
