@@ -1149,14 +1149,159 @@ func TestCompletionFilterAcceptsOnlyDocumentedValues(t *testing.T) {
 //
 // All REST routes reject malformed query encoding and repeated parameters without mutating stored data.
 func TestRejectMalformedAndDuplicateRESTQueries(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	fixture := domain.Snapshot{
+		Tasks:  []domain.Task{{ID: 1, Text: "unchanged", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}},
+		NextID: 2,
+	}
+	writeAPIFixture(t, path, fixture)
+	originalBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	server := httptest.NewServer(api.New(task.New(store)))
+	defer server.Close()
+
+	cases := []struct {
+		name       string
+		method     string
+		path       string
+		rawQuery   string
+		body       string
+		wantStatus int
+	}{
+		{name: "malformed completed value", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "completed=%ZZ", wantStatus: http.StatusBadRequest},
+		{name: "malformed createdFrom value", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "createdFrom=%ZZ", wantStatus: http.StatusBadRequest},
+		{name: "malformed query key", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "%ZZ=value", wantStatus: http.StatusBadRequest},
+		{name: "duplicate createdFrom", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "createdFrom=2025-01-01&createdFrom=2025-01-02", wantStatus: http.StatusBadRequest},
+		{name: "duplicate createdTo", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "createdTo=2025-01-01&createdTo=2025-01-02", wantStatus: http.StatusBadRequest},
+		{name: "duplicate completed", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "completed=true&completed=false", wantStatus: http.StatusBadRequest},
+		{name: "duplicate page", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "page=1&page=2", wantStatus: http.StatusBadRequest},
+		{name: "duplicate perpage", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "perpage=25&perpage=1", wantStatus: http.StatusBadRequest},
+		{name: "duplicate unknown name", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "extra=one&extra=two", wantStatus: http.StatusBadRequest},
+		{name: "duplicate query on POST", method: http.MethodPost, path: "/api/v1/tasks", rawQuery: "extra=one&extra=two", body: `{"text":"new"}`, wantStatus: http.StatusBadRequest},
+		{name: "duplicate query on PATCH", method: http.MethodPatch, path: "/api/v1/tasks/1", rawQuery: "page=1&page=2", body: `{"text":"changed"}`, wantStatus: http.StatusBadRequest},
+		{name: "duplicate query on DELETE", method: http.MethodDelete, path: "/api/v1/tasks/1", rawQuery: "extra=one&extra=two", wantStatus: http.StatusBadRequest},
+		{name: "ordinary GET query", method: http.MethodGet, path: "/api/v1/tasks", rawQuery: "page=1", wantStatus: http.StatusOK},
+		{name: "ordinary POST query", method: http.MethodPost, path: "/api/v1/tasks", rawQuery: "source=control", body: `{"text":"created"}`, wantStatus: http.StatusCreated},
+		{name: "ordinary PATCH query", method: http.MethodPatch, path: "/api/v1/tasks/1", rawQuery: "source=control", body: `{"text":"changed"}`, wantStatus: http.StatusOK},
+		{name: "ordinary DELETE query", method: http.MethodDelete, path: "/api/v1/tasks/1", rawQuery: "source=control", wantStatus: http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, originalBytes, 0o600); err != nil {
+				t.Fatalf("restore fixture before request: %v", err)
+			}
+			response := doRawQueryAPIRequest(t, server.Client(), tc.method, server.URL+tc.path, tc.rawQuery, tc.body)
+			if tc.wantStatus == http.StatusBadRequest {
+				assertAPIErrorResponse(t, response, tc.wantStatus)
+			} else {
+				if response.StatusCode != tc.wantStatus {
+					t.Errorf("response status = %d, want %d", response.StatusCode, tc.wantStatus)
+				}
+				assertJSONContentType(t, response)
+			}
+			response.Body.Close()
+			if tc.wantStatus == http.StatusBadRequest {
+				gotBytes, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("read storage after request: %v", err)
+				}
+				if !bytes.Equal(gotBytes, originalBytes) {
+					t.Errorf("storage changed after %s: before %q, after %q", tc.name, originalBytes, gotBytes)
+				}
+			}
+		})
+	}
 }
 
 // TestRejectCaseVariantRESTBodyKeys describes: Reject case variant REST body keys
 //
 // POST and PATCH request bodies reject case variants of defined schema keys without changing stored data.
 func TestRejectCaseVariantRESTBodyKeys(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	fixture := domain.Snapshot{
+		Tasks:  []domain.Task{{ID: 1, Text: "unchanged", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}},
+		NextID: 2,
+	}
+	writeAPIFixture(t, path, fixture)
+	originalBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	server := httptest.NewServer(api.New(task.New(store)))
+	defer server.Close()
+
+	cases := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		wantStatus int
+	}{
+		{name: "POST uppercase TEXT with valid key", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"valid","TEXT":"variant"}`, wantStatus: http.StatusBadRequest},
+		{name: "POST mixed case Text", method: http.MethodPost, path: "/api/v1/tasks", body: `{"Text":"variant"}`, wantStatus: http.StatusBadRequest},
+		{name: "POST uppercase COMPLETED", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"valid","COMPLETED":true}`, wantStatus: http.StatusBadRequest},
+		{name: "POST mixed case Completed", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"valid","Completed":true}`, wantStatus: http.StatusBadRequest},
+		{name: "PATCH uppercase TEXT with valid key", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"valid","TEXT":"variant"}`, wantStatus: http.StatusBadRequest},
+		{name: "PATCH mixed case Text", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"Text":"variant"}`, wantStatus: http.StatusBadRequest},
+		{name: "PATCH uppercase COMPLETED", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"valid","COMPLETED":true}`, wantStatus: http.StatusBadRequest},
+		{name: "PATCH mixed case Completed", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"valid","Completed":true}`, wantStatus: http.StatusBadRequest},
+		{name: "completion uppercase COMPLETED", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":true,"COMPLETED":false}`, wantStatus: http.StatusBadRequest},
+		{name: "completion mixed case Completed", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"Completed":true}`, wantStatus: http.StatusBadRequest},
+		{name: "ordinary lowercase POST keys", method: http.MethodPost, path: "/api/v1/tasks", body: `{"text":"created","completed":false}`, wantStatus: http.StatusCreated},
+		{name: "ordinary lowercase PATCH keys", method: http.MethodPatch, path: "/api/v1/tasks/1", body: `{"text":"changed","completed":false}`, wantStatus: http.StatusOK},
+		{name: "ordinary lowercase completion key", method: http.MethodPatch, path: "/api/v1/tasks/1/completed", body: `{"completed":true}`, wantStatus: http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, originalBytes, 0o600); err != nil {
+				t.Fatalf("restore fixture before request: %v", err)
+			}
+			response := doJSONAPIRequest(t, server.Client(), tc.method, server.URL+tc.path, tc.body)
+			if tc.wantStatus == http.StatusBadRequest {
+				assertAPIErrorResponse(t, response, tc.wantStatus)
+			} else {
+				if response.StatusCode != tc.wantStatus {
+					t.Errorf("response status = %d, want %d", response.StatusCode, tc.wantStatus)
+				}
+				assertJSONContentType(t, response)
+			}
+			response.Body.Close()
+			if tc.wantStatus == http.StatusBadRequest {
+				gotBytes, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("read storage after request: %v", err)
+				}
+				if !bytes.Equal(gotBytes, originalBytes) {
+					t.Errorf("storage changed after %s: before %q, after %q", tc.name, originalBytes, gotBytes)
+				}
+			}
+		})
+	}
+}
+
+func doRawQueryAPIRequest(t *testing.T, client *http.Client, method, target, rawQuery, body string) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest(method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("create %s request to %s: %v", method, target, err)
+	}
+	request.URL.RawQuery = rawQuery
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("%s %s?%s: %v", method, target, rawQuery, err)
+	}
+	return response
 }

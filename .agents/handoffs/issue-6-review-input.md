@@ -10,3 +10,24 @@ Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent
 
 ## State and next action
 Senior created scaffolds with verified TestGen v0.1.0; not RED. Test Agent adds assertions and reports actual failures; Senior independently verifies before Developer fixes parsing via `url.ParseQuery`, rejects duplicates consistently, enforces exact allowed JSON keys, and updates `docs/openapi.json` descriptions to specify policy. Preserve tests. Test Agent independently reruns focused and race suite. Senior runs independent OpenAPI validator, vet and full suite.
+
+## Test Agent RED evidence
+Implemented the two HTTP test scenarios using a real file-backed Store and `httptest.Server`. Malformed query strings are installed directly in `URL.RawQuery` so the client sends them to the handler. Each rejected-query/body case checks for a JSON 400 and compares persisted bytes with the original fixture; ordinary query and lowercase-body controls cover GET, POST, PATCH and DELETE. No product or OpenAPI document was changed.
+
+Focused command: `go test ./internal/api -run '^(TestRejectMalformedAndDuplicateRESTQueries|TestRejectCaseVariantRESTBodyKeys)$' -count=1 -v`
+
+Both tests compiled and were discovered. Actual results:
+
+```text
+Malformed `completed=%ZZ`, `createdFrom=%ZZ`, and `%ZZ=value`: each returned 200, want 400.
+Duplicate `createdFrom`, `createdTo`, `page`, `perpage`, and unknown `extra`: each returned 200, want 400.
+Duplicate `completed=true&completed=false`: passed with 400.
+Duplicate unknown query on POST, PATCH, and DELETE: returned 201, 200, and 200 respectively, want 400; each request changed the persisted snapshot.
+Ordinary GET, POST, PATCH, and DELETE query controls: passed.
+
+Case-variant body keys (`TEXT`, `Text`, `COMPLETED`, `Completed`) on POST, PATCH, and PATCH completion: all returned success (201 for POST, 200 for PATCH) instead of 400. The tests observed persisted mutations for the successful POST/PATCH requests.
+Lowercase POST, PATCH, and completion body controls: passed.
+FAIL github.com/mirzawho/example/internal/api
+```
+
+This is behavioral RED, not a compile or placeholder failure. Error-envelope assertions and byte-for-byte nonmutation checks ran for the invalid cases; the outputs show mutation where invalid input was accepted by POST/PATCH/DELETE. The already-implemented duplicate-completed rejection is recorded as passing rather than claimed as a failure. `gofmt` and `git diff --check` completed successfully.
