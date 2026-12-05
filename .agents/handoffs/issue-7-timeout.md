@@ -1,5 +1,8 @@
 # Issue 7: idle MCP session timeout
 
+## Senior review and GREEN handoff
+Senior independently ran `go test ./internal/mcpapi -run '^TestIdleMCPSessionsExpireWhileActiveSessionsPersist$' -count=1 -v` at `f9010a9`: idle session still returned successfully instead of `mcp.ErrSessionMissing`; active session calls succeeded. RED approved. Developer connects positive timeout to the real SDK, `New` using the 30-minute default, without changing tests. Run focused repeated test and full race suite, record results and commit; Test Agent independently reruns unchanged tests. Timing tests have bounded real-time scheduling limits.
+
 ## From / To
 Senior to Developer for testable surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
