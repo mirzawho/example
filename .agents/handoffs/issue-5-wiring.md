@@ -11,5 +11,11 @@ Senior to Developer compile surface, Test Agent RED, Senior review, Developer GR
 
 `TestServerInitializationRejectsInvalidStorage`: empty data path, missing parent, corrupt existing file each return error; corrupt file bytes remain unchanged and no fake factory is called on failure. Verify valid missing file creates usable initialized storage. Avoid assumptions about process privileges.
 
-## State and next action
-Senior generated placeholders with verified TestGen v0.1.0; this is not RED. Developer creates only compile-ready `New` signature with explicit unimplemented error. Test Agent implements assertions and records behavioral RED; Senior independently verifies before minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. CLI startup is a separate cycle.
+## Current state
+Senior generated placeholders with verified TestGen v0.1.0; they are not RED. Developer added only the compile-ready `server.New` signature with an explicit unimplemented error and no server behavior. `internal/server/server_test.go` was not changed.
+
+## Compile-ready API evidence
+Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/server`, `internal/storage`, and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
+
+## Next action
+Test Agent implements assertions and records behavioral RED; Senior independently verifies before minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. CLI startup is a separate cycle.
