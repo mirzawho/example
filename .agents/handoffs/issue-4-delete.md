@@ -1,5 +1,8 @@
 # Issue 4: soft deletion and storage errors
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^Test(DeleteRetainsTaskAndHidesItPersistently|ListAndDeletePropagateStorageErrors)$' -v ./internal/task` at `2c180d3`: Delete failed on its unimplemented error and did not propagate the JSON error; List's JSON error handling passed. Later deletion assertions did not run. RED approved. Developer implements only the approved Delete contract without changing tests; run focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Developer for compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
