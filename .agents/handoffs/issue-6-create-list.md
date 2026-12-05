@@ -24,4 +24,11 @@ Focused command: `go test -count=1 -run '^TestCreateAndListTasksWithPagination$'
 
 The test stops at that first status assertion, so response-field checks for created tasks and all subsequent GET filter, pagination, deleted-record exclusion and reopen assertions were not reached in this RED run. No product files were changed.
 
-Senior independently reviews this RED before minimum REST create/list implementation. Preserve the test; Test Agent independently reruns focused and race suite after GREEN. CLI wiring and OpenAPI are separate cycles.
+## Developer GREEN evidence
+Developer replaced the temporary API stub with exact `/api/v1/tasks` GET and POST handling using only `task.Service`. POST preserves text as supplied, defaults omitted `completed` to false, and returns the created task in a JSON `data` envelope. GET parses completion and inclusive time filters plus page/perpage defaults and limits, delegates filtering/pagination to `Service.List`, and returns tasks with pagination metadata. Responses use JSON; method and input failures return JSON error envelopes. No test files were changed.
+
+Focused command: `go test -count=1 -run '^TestCreateAndListTasksWithPagination$' -v ./internal/api`. Exit 0; the approved create/list test passed, including create timestamps and completion fields, filters, pagination, soft-delete exclusion, ordering, and persistence after reopening storage.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Next: Test Agent independently reruns the unchanged focused test and full race suite. PATCH, DELETE, OpenAPI and expanded invalid-input coverage remain separate work.
