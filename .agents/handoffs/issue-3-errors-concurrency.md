@@ -10,5 +10,11 @@ Senior to Developer for compile-ready Get/ErrNotFound surface, Test Agent for sc
 
 `TestConcurrentTaskCreationAssignsUniqueIDs`: bounded concurrent Creates through one Service and Store, collect errors, verify each returned ID is unique and the complete sequence starts at 1; reopen and verify all IDs/text persisted and NextID is correct. Run race detector. No cross-instance/process locking is promised.
 
-## State and next action
-Senior used verified TestGen v0.1.0; placeholders are not RED. Developer creates only compile-ready Get and public sentinel ErrNotFound; existing Edit/SetCompleted should return that same sentinel without changing their business behavior. Get stub must return explicit unimplemented error. Test Agent adds assertions and reports actual failures; tests that already pass must be recorded as such, never manufactured RED. Senior independently verifies any real RED before Developer implements minimal fixes. Independent GREEN and race suite follow.
+## Current state
+Senior used verified TestGen v0.1.0; placeholders are not RED. Developer added public sentinel `ErrNotFound`, changed existing Edit/SetCompleted missing-ID errors to use that sentinel without changing their valid-ID behavior, and added a `Get` method that returns an explicit unimplemented error. The test placeholders remain unchanged.
+
+## Compile-ready API evidence
+Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/storage` and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
+
+## Next action
+Test Agent adds assertions and reports actual failures; tests that already pass must be recorded as such, never manufactured RED. Senior independently verifies any real RED before Developer implements minimal fixes. Independent GREEN and race suite follow.

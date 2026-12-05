@@ -8,7 +8,11 @@ import (
 	"github.com/mirzawho/example/internal/storage"
 )
 
-var errTaskNotFound = errors.New("task not found")
+var (
+	// ErrNotFound is returned when a task ID is absent, invalid, or soft-deleted.
+	ErrNotFound          = errors.New("task not found")
+	errGetNotImplemented = errors.New("task get not implemented")
+)
 
 // Service implements task operations using the shared storage store.
 type Service struct {
@@ -45,6 +49,12 @@ func (s *Service) Create(text string, completed bool) (domain.Task, error) {
 	return created, nil
 }
 
+// Get is not implemented yet; it returns an explicit error until task lookup
+// is developed in its own TDD cycle.
+func (s *Service) Get(id int64) (domain.Task, error) {
+	return domain.Task{}, errGetNotImplemented
+}
+
 // Edit updates a task's text and changes completion only when completed is nonnil.
 func (s *Service) Edit(id int64, text string, completed *bool) (domain.Task, error) {
 	var updated domain.Task
@@ -62,7 +72,7 @@ func (s *Service) Edit(id int64, text string, completed *bool) (domain.Task, err
 			updated = *task
 			return nil
 		}
-		return errTaskNotFound
+		return ErrNotFound
 	})
 	if err != nil {
 		return domain.Task{}, err
@@ -84,7 +94,7 @@ func (s *Service) SetCompleted(id int64, completed bool) (domain.Task, error) {
 			updated = *task
 			return nil
 		}
-		return errTaskNotFound
+		return ErrNotFound
 	})
 	if err != nil {
 		return domain.Task{}, err
