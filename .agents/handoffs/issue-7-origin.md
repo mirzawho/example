@@ -10,3 +10,15 @@ For all MCP HTTP requests, no Origin is allowed for non-browser clients; a singl
 
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds assertions and reports actual RED/pass; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. This does not claim reverse-proxy compatibility or authenticate callers.
+
+## Test Agent RED evidence
+
+Implemented `TestMCPValidatesBrowserOriginsBeforeSessionCreation` with raw, valid Streamable HTTP `initialize` POST requests against the actual task service. The test checks the response status and `Mcp-Session-Id`; it exercises no-Origin HTTP, same-origin HTTP, and trusted-client same-origin HTTPS controls, plus foreign, wrong-scheme, wrong-port, malformed, literal `null`, multiple Origin values, and foreign Origin with spoofed `Forwarded`/`X-Forwarded-*` headers.
+
+Focused command:
+
+```text
+go test ./internal/mcpapi -run '^TestMCPValidatesBrowserOriginsBeforeSessionCreation$' -count=1 -v
+```
+
+The command compiled and executed the test, then failed on behavior (exit status 1). The three allowed controls passed: each returned HTTP 200 and a non-empty `Mcp-Session-Id`, including the TLS same-origin request. All seven denied cases failed both assertions: each returned HTTP 200 with a successful initialize response and a non-empty `Mcp-Session-Id`, instead of HTTP 403 before session creation. The spoofed proxy headers did not alter this outcome. This is a behavioral RED, not a compile or placeholder failure. No product code was changed.

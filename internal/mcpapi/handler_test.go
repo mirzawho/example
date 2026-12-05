@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -907,6 +909,113 @@ func TestIdleMCPSessionsExpireWhileActiveSessionsPersist(t *testing.T) {
 //
 // MCP accepts no Origin or same-origin requests and rejects foreign or malformed origins before creating a session.
 func TestMCPValidatesBrowserOriginsBeforeSessionCreation(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	store, err := storage.Open(filepath.Join(t.TempDir(), "tasks.json"))
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	handler := mcpapi.New(task.New(store))
+	httpServer := httptest.NewServer(handler)
+	defer httpServer.Close()
+
+	tlsServer := httptest.NewTLSServer(mcpapi.New(task.New(store)))
+	defer tlsServer.Close()
+
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"origin-test","version":"1.0"}}}`
+	type result struct {
+		status    int
+		sessionID string
+		body      []byte
+	}
+	postInitialize := func(t *testing.T, client *http.Client, endpoint string, origins []string, headers http.Header) result {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(initialize))
+		if err != nil {
+			t.Fatalf("build initialize request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for _, origin := range origins {
+			req.Header.Add("Origin", origin)
+		}
+		for key, values := range headers {
+			for _, value := range values {
+				req.Header.Add(key, value)
+			}
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("send initialize request: %v", err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read initialize response: %v", err)
+		}
+		return result{status: resp.StatusCode, sessionID: resp.Header.Get("Mcp-Session-Id"), body: body}
+	}
+	assertAllowed := func(t *testing.T, endpoint string, client *http.Client, origins []string) {
+		t.Helper()
+		got := postInitialize(t, client, endpoint, origins, nil)
+		if got.status != http.StatusOK {
+			t.Errorf("initialize status = %d, want %d; body: %s", got.status, http.StatusOK, got.body)
+		}
+		if got.sessionID == "" {
+			t.Error("successful initialize returned no Mcp-Session-Id")
+		}
+		if !bytes.Contains(got.body, []byte(`"protocolVersion":"2025-06-18"`)) {
+			t.Errorf("initialize response did not contain negotiated protocol version: %s", got.body)
+		}
+	}
+	assertDenied := func(t *testing.T, origins []string, headers http.Header) {
+		t.Helper()
+		got := postInitialize(t, httpServer.Client(), httpServer.URL, origins, headers)
+		if got.status != http.StatusForbidden {
+			t.Errorf("initialize with Origin %q status = %d, want %d; body: %s", origins, got.status, http.StatusForbidden, got.body)
+		}
+		if got.sessionID != "" {
+			t.Errorf("denied initialize issued Mcp-Session-Id %q", got.sessionID)
+		}
+	}
+
+	t.Run("HTTP without Origin", func(t *testing.T) {
+		assertAllowed(t, httpServer.URL, httpServer.Client(), nil)
+	})
+	t.Run("HTTP same origin", func(t *testing.T) {
+		assertAllowed(t, httpServer.URL, httpServer.Client(), []string{httpServer.URL})
+	})
+	t.Run("HTTPS same origin", func(t *testing.T) {
+		assertAllowed(t, tlsServer.URL, tlsServer.Client(), []string{tlsServer.URL})
+	})
+
+	serverURL, err := url.Parse(httpServer.URL)
+	if err != nil {
+		t.Fatalf("parse test server URL: %v", err)
+	}
+	wrongScheme := *serverURL
+	wrongScheme.Scheme = "https"
+	wrongPort := *serverURL
+	wrongPort.Host = "127.0.0.1:1"
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		headers http.Header
+	}{
+		{name: "foreign", origins: []string{"http://foreign.example"}},
+		{name: "wrong scheme", origins: []string{wrongScheme.String()}},
+		{name: "wrong port", origins: []string{wrongPort.String()}},
+		{name: "malformed", origins: []string{"http://[::1"}},
+		{name: "null", origins: []string{"null"}},
+		{name: "multiple Origin values", origins: []string{httpServer.URL, "http://foreign.example"}},
+		{
+			name:    "spoofed proxy headers",
+			origins: []string{"http://foreign.example"},
+			headers: http.Header{
+				"Forwarded":         {"proto=https;host=foreign.example"},
+				"X-Forwarded-Proto": {"https"},
+				"X-Forwarded-Host":  {"foreign.example"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assertDenied(t, tc.origins, tc.headers) })
+	}
 }
