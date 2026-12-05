@@ -478,3 +478,11 @@ func TestOpenReturnsErrorForMissingParent(t *testing.T) {
 		t.Errorf("snapshot stat error = %v, want not-exist", err)
 	}
 }
+
+// TestSnapshotSurvivesProcessRestart describes: Snapshot survives process restart
+//
+// A fresh process can open and read the state committed before the previous process exited.
+func TestSnapshotSurvivesProcessRestart(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
