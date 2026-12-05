@@ -42,3 +42,28 @@ Focused command: `go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
 
 Limitation: this verifies JSON parsing and the approved structural/contract assertions, not the document with a separate full OpenAPI 3.0.3 validator. Test Agent independently reruns focused and race commands next.
+
+## Independent Test Agent GREEN verification
+At `85f13a5` (`Document REST contract in OpenAPI`), I made no test or product changes. Both commands passed:
+
+Focused command: `go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract$' -count=1 -v`
+
+```text
+=== RUN   TestOpenAPIDocumentsRESTContract
+--- PASS: TestOpenAPIDocumentsRESTContract (0.00s)
+PASS
+ok  github.com/mirzawho/example/internal/api  0.283s
+```
+
+Race suite: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.513s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/server   3.107s
+ok   github.com/mirzawho/example/internal/storage  4.533s
+ok   github.com/mirzawho/example/internal/task     5.765s
+```
+
+The focused contract test and full race-enabled Go suite passed. The separate full OpenAPI validator limitation above still applies.
