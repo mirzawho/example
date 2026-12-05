@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -52,7 +53,34 @@ func (s *Store) readSnapshot() (domain.Snapshot, error) {
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return domain.Snapshot{}, err
 	}
+	if err := validateSnapshot(snapshot); err != nil {
+		return domain.Snapshot{}, err
+	}
 	return snapshot, nil
+}
+
+func validateSnapshot(snapshot domain.Snapshot) error {
+	if snapshot.Tasks == nil {
+		return errors.New("snapshot tasks must be a non-null array")
+	}
+	if snapshot.NextID <= 0 {
+		return errors.New("snapshot nextId must be positive")
+	}
+
+	seen := make(map[int64]struct{}, len(snapshot.Tasks))
+	for i, task := range snapshot.Tasks {
+		if task.ID <= 0 {
+			return fmt.Errorf("snapshot task %d ID must be positive", i)
+		}
+		if _, ok := seen[task.ID]; ok {
+			return fmt.Errorf("snapshot task ID %d is duplicated", task.ID)
+		}
+		seen[task.ID] = struct{}{}
+		if task.ID >= snapshot.NextID {
+			return fmt.Errorf("snapshot nextId %d must be greater than task ID %d", snapshot.NextID, task.ID)
+		}
+	}
+	return nil
 }
 
 // Update applies change to an independent snapshot and atomically persists it.
@@ -65,6 +93,9 @@ func (s *Store) Update(change func(*domain.Snapshot) error) error {
 		return err
 	}
 	if err := change(&snapshot); err != nil {
+		return err
+	}
+	if err := validateSnapshot(snapshot); err != nil {
 		return err
 	}
 
