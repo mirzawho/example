@@ -1,5 +1,8 @@
 # Issue 6: REST create and list
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^TestCreateAndListTasksWithPagination$' -v ./internal/api` at `8084b5c`: the first POST returned stub 501 instead of 201; later response/filter/persistence assertions were not reached. RED approved. Developer implements only the approved POST and GET contract without changing tests; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests. Full invalid-input coverage is a later cycle.
+
 ## From / To
 Senior to Developer for compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
