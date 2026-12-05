@@ -2,8 +2,10 @@ package storage_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -142,14 +144,125 @@ func TestOpenCreatesMissingSnapshot(t *testing.T) {
 //
 // Update writes a changed snapshot and reopening the store returns the committed state.
 func TestUpdatePersistsSnapshotAcrossReopen(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open snapshot: %v", err)
+	}
+
+	completedAt := time.Date(2026, 12, 5, 11, 0, 0, 0, time.UTC)
+	want := domain.Snapshot{
+		Tasks: []domain.Task{{
+			ID:          1,
+			Text:        "write tests",
+			Completed:   true,
+			CreatedAt:   time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC),
+			CompletedAt: &completedAt,
+			Deleted:     false,
+			DeletedAt:   nil,
+		}},
+		NextID: 2,
+	}
+	if err := store.Update(func(snapshot *domain.Snapshot) error {
+		*snapshot = want
+		return nil
+	}); err != nil {
+		t.Fatalf("update snapshot: %v", err)
+	}
+
+	current, err := store.Read()
+	if err != nil {
+		t.Fatalf("read updated snapshot: %v", err)
+	}
+	assertSnapshotEqual(t, "updated snapshot", current, want)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read persisted snapshot JSON: %v", err)
+	}
+	var persisted domain.Snapshot
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("decode persisted snapshot JSON: %v", err)
+	}
+	assertSnapshotEqual(t, "persisted snapshot", persisted, want)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen updated snapshot: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read snapshot after reopening: %v", err)
+	}
+	assertSnapshotEqual(t, "snapshot after reopening", afterReopen, want)
 }
 
 // TestUpdateCallbackErrorPreservesSnapshot describes: Update callback error preserves snapshot
 //
 // When the update callback returns an error the previous snapshot and file bytes remain unchanged.
 func TestUpdateCallbackErrorPreservesSnapshot(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	const fixture = `{"tasks":[{"id":1,"text":"keep this task","completed":false,"createdAt":"2026-12-05T10:30:00Z","completedAt":null,"deleted":false,"deletedAt":null}],"nextId":2}`
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatalf("write initial snapshot fixture: %v", err)
+	}
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open initial snapshot: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read initial snapshot bytes: %v", err)
+	}
+
+	want := domain.Snapshot{
+		Tasks: []domain.Task{{
+			ID:        1,
+			Text:      "keep this task",
+			Completed: false,
+			CreatedAt: time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC),
+			Deleted:   false,
+		}},
+		NextID: 2,
+	}
+	callbackErr := errors.New("reject update")
+	err = store.Update(func(snapshot *domain.Snapshot) error {
+		snapshot.Tasks[0].Text = "discard this mutation"
+		snapshot.NextID = 3
+		return callbackErr
+	})
+	if !errors.Is(err, callbackErr) {
+		t.Fatalf("Update error = %v, want callback error %v", err, callbackErr)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot bytes after rejected update: %v", err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("snapshot file changed after callback error: before %q, after %q", before, after)
+	}
+
+	current, err := store.Read()
+	if err != nil {
+		t.Fatalf("read snapshot after callback error: %v", err)
+	}
+	assertSnapshotEqual(t, "snapshot after callback error", current, want)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen snapshot after callback error: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened snapshot after callback error: %v", err)
+	}
+	assertSnapshotEqual(t, "reopened snapshot after callback error", afterReopen, want)
+}
+
+func assertSnapshotEqual(t *testing.T, label string, got, want domain.Snapshot) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s = %#v, want %#v", label, got, want)
+	}
 }
