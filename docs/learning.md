@@ -143,7 +143,7 @@ Git workflow هر کار را در شاخه‌ای مانند `codex/issue-2-sto
 |---|---|---|
 | #2 | storage snapshotهای ناسازگار را می‌پذیرفت و شکست حین ایجاد می‌توانست فایل ناقص بگذارد. | تست invariant و failure-injection افزوده شد؛ اصلاح و verification در `d4bc095` و `49ffc81`. |
 | #3 | انتظار `CompletedAt` در تست با assertion بعدی تناقض داشت؛ این نقص تست بود، نه محصول. | Test Agent با تأیید Senior انتظار را اصلاح کرد (`87d0472`) و RED رفتاری را دوباره دید. |
-| #4 | دو انتظار صفحه‌بندی اولیه با default page و page sliceها ناسازگار بودند. | Senior قرارداد و fixture/assertionها را پیش از تأیید RED اصلاح کرد؛ handoff جزئیات را ثبت می‌کند. |
+| #4 | دو انتظار صفحه‌بندی اولیه با default page و page sliceها ناسازگار بودند. | Senior ناسازگاری را تشخیص و اصلاح را تأیید کرد؛ Test Agent انتظارهای تست را ویرایش و در `2c42de4` ثبت کرد. |
 | #5 | helper در working directory پکیج، مسیر نادرست `./cmd/example` را build می‌کرد؛ مشکل setup بود. | مسیر به `../../cmd/example` تغییر کرد و failure به‌عنوان RED محصول ثبت نشد. |
 | #6 | query بدفرمت/تکراری و کلید JSON با case متفاوت می‌توانست با 200/موفقیت پذیرفته شود و داده را تغییر دهد. | پس از RED به `e12e497` اصلاح و در `b51843e` مستقل زیر race detector بررسی شد. |
 | #7 | نشست idle بی‌انتها می‌ماند و Origin policy وجود نداشت؛ پیش از MCP wiring نیز checksum وابستگی compile را متوقف کرد. | timeout و Origin با تست اصلاح شدند (`8b7b0ef`, `12bba91`); checksum جداگانه ثبت شد (`28fe084`). |
