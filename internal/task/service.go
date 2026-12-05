@@ -13,8 +13,7 @@ var (
 	// ErrNotFound is returned when a task ID is absent, invalid, or soft-deleted.
 	ErrNotFound = errors.New("task not found")
 	// ErrInvalidArgument is returned for invalid task operation parameters.
-	ErrInvalidArgument      = errors.New("invalid argument")
-	errDeleteNotImplemented = errors.New("task delete not implemented")
+	ErrInvalidArgument = errors.New("invalid argument")
 )
 
 // Filter selects tasks by creation time and completion state.
@@ -148,10 +147,31 @@ func (s *Service) List(filter Filter, page, perPage int) (Page, error) {
 	}, nil
 }
 
-// Delete is not implemented yet; it returns an explicit error until task
-// deletion is developed in its own TDD cycle.
+// Delete marks a live task as deleted and returns the updated task.
 func (s *Service) Delete(id int64) (domain.Task, error) {
-	return domain.Task{}, errDeleteNotImplemented
+	var deleted domain.Task
+	err := s.store.Update(func(snapshot *domain.Snapshot) error {
+		if id <= 0 {
+			return ErrNotFound
+		}
+		for i := range snapshot.Tasks {
+			task := &snapshot.Tasks[i]
+			if task.ID != id || task.Deleted {
+				continue
+			}
+
+			now := time.Now().UTC()
+			task.Deleted = true
+			task.DeletedAt = &now
+			deleted = *task
+			return nil
+		}
+		return ErrNotFound
+	})
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return deleted, nil
 }
 
 // Edit updates a task's text and changes completion only when completed is nonnil.

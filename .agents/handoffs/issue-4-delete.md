@@ -1,7 +1,7 @@
 # Issue 4: soft deletion and storage errors
 
-## Senior review and GREEN handoff
-Senior independently ran `go test -count=1 -run '^Test(DeleteRetainsTaskAndHidesItPersistently|ListAndDeletePropagateStorageErrors)$' -v ./internal/task` at `2c180d3`: Delete failed on its unimplemented error and did not propagate the JSON error; List's JSON error handling passed. Later deletion assertions did not run. RED approved. Developer implements only the approved Delete contract without changing tests; run focused tests and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+## Senior review of RED
+Senior independently ran `go test -count=1 -run '^Test(DeleteRetainsTaskAndHidesItPersistently|ListAndDeletePropagateStorageErrors)$' -v ./internal/task` at `2c180d3`: Delete failed on its unimplemented error and did not propagate the JSON error; List's JSON error handling passed. Later deletion assertions did not run. RED was approved before implementation.
 
 ## From / To
 Senior to Developer for compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
@@ -14,7 +14,7 @@ See `docs/architecture.md` Issue #4. `Delete(id int64) (domain.Task,error)` atom
 `TestListAndDeletePropagateStorageErrors`: replace file with syntactically corrupt JSON; verify List with valid args and Delete return actual storage JSON error (not ErrNotFound), and corrupt bytes unchanged. This tests one concrete failure, not all IO errors.
 
 ## Current state
-Senior generated two placeholders with verified TestGen v0.1.0; they were not RED. Developer added only the compile-ready `Delete` method with an explicit unimplemented error and no deletion behavior. Test Agent has now filled the two scaffolds in `internal/task/service_test.go` without changing product code.
+Senior generated two placeholders with verified TestGen v0.1.0; they were not RED. Test Agent filled the two scenarios in `internal/task/service_test.go` without changing product code. Developer implemented soft deletion through the shared Store update; tests were not changed during implementation.
 
 ## Compile-ready API evidence
 Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with no test files; `internal/storage` and `internal/task` test packages compiled with no tests run. This confirms compile readiness only; it is neither behavioral RED nor GREEN.
@@ -26,5 +26,8 @@ Focused command: `go test -count=1 -run '^Test(DeleteRetainsTaskAndHidesItPersis
 
 In `TestListAndDeletePropagateStorageErrors`, List correctly returned a `*json.SyntaxError` and the corrupt bytes remained unchanged, so those assertions passed. Delete returned the actual implementation stub error `task delete not implemented` instead of propagating the JSON syntax error, causing the behavioral failure. No product files were changed.
 
+## Developer GREEN evidence
+Developer ran `go test -count=1 -run '^Test(DeleteRetainsTaskAndHidesItPersistently|ListAndDeletePropagateStorageErrors)$' -v ./internal/task`: exit 0; both approved tests passed, including repeated/invalid ID checks and List/Delete JSON error propagation. Developer also ran `go test -race -count=1 ./...`: exit 0; all package tests passed under the race detector. The tests verified preserved task fields, UTC DeletedAt, hidden Get/List behavior, retained deleted record across reopen, unchanged bytes after rejected deletes, and unchanged corrupt bytes on storage errors. Test source was not modified.
+
 ## Next action
-Senior independently reviews this RED before Developer implements minimum Delete behavior. Preserve tests; Test Agent will independently run focused and race regression tests after implementation.
+Test Agent independently reruns the focused deletion tests and full race suite without editing tests; Senior reviews that evidence.
