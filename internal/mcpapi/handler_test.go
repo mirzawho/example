@@ -593,3 +593,11 @@ func mcpToolNames(tools map[string]*mcp.Tool) []string {
 	sort.Strings(names)
 	return names
 }
+
+// TestMCPValidatesToolInputAndReportsErrors describes: MCP validates tool input and reports errors
+//
+// The official MCP client receives standard errors for invalid arguments, missing tasks and storage failures without data mutation or internal detail leaks.
+func TestMCPValidatesToolInputAndReportsErrors(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
