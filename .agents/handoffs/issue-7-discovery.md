@@ -1,5 +1,8 @@
 # Issue 7: MCP transport and discovery
 
+## Senior review and GREEN handoff
+After SDK transitive checksum setup in `28fe084`, Senior independently ran `go test ./internal/mcpapi -run '^TestMCPClientDiscoversCatalogOverHTTP$' -count=1 -v` at `6d04fbc`; the official client failed initialize with Not Implemented from the 501 stub. Discovery and catalog assertions were not reached. RED approved. Developer implements only Streamable HTTP and catalog per contract without modifying tests; run focused and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests. Additional tools remain separate cycles.
+
 ## From / To
 Senior to Developer for pinned SDK and compile-ready surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
