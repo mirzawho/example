@@ -105,9 +105,9 @@ TestGen v0.1.0 scaffoldها را ساخت؛ placeholderهای scaffold خودش�
 
 ### دامنه و snapshot تحویل
 
-برای این جمع‌بندی، Issueها را به سه بازه آموزشی نگاشت کرده‌ام: **فاز ۱** زیرساخت و bootstrap (#1)، **فاز ۲** Storage، Core و سرور مشترک (#2 تا #5)، **فاز ۳** REST، MCP و یکپارچه‌سازی واقعی (#6 تا #8). این گروه‌بندی توضیحی است تا تجربه‌ها قابل مرور شوند؛ منبع اجرایی و وضعیت رسمی هر کار همان Issue، PR و handoff است.
+این مرور چهار فاز مصوب را حفظ می‌کند: **Foundation** (#1)، **Core & Database** (#2 تا #4)، **Interfaces** (#5 تا #8، شامل سرور مشترک #5)، و **Build & Delivery** (#9، در جریان). منبع اجرایی و وضعیت رسمی هر کار همان Issue، PR و handoff است.
 
-**Snapshot: 2026-12-05 15:58 UTC.** HEAD شاخه `codex/issue-9-delivery` برابر `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` بود. هر دو اجرای Actions برای همین SHA موفق شدند: [اجرای pull_request](https://github.com/mirzawho/example/actions/runs/47539199339) و [اجرای push](https://github.com/mirzawho/example/actions/runs/47539191912). job «Test, vet, and build» و گام‌های race-enabled tests، vet و build همگی success گزارش شدند. نسخهٔ قبلی شاخه، `a574ce0`, نیز دو اجرای موفق داشت: [PR](https://github.com/mirzawho/example/actions/runs/47539091109) و [push](https://github.com/mirzawho/example/actions/runs/47539085978). این شواهد فقط CI روی commitهای یادشده را ثابت می‌کنند.
+**Snapshot: 2026-12-05 15:58 UTC.** HEAD شاخه `codex/issue-9-delivery` در این snapshot برابر SHA `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` بود. اجرای [pull_request](https://github.com/mirzawho/example/actions/runs/47539199339) با trigger روی این head و base به SHA `543ebe6447729872872db8840bf7203572ebdb9e044743ddc5b0cf900fe05db5`، از merge ref آزمایشی `0bb01c5f58bf97be9906a71a38b0cc9e5bd780151d25fc97e455035cea67f53b` استفاده کرد. اجرای [push](https://github.com/mirzawho/example/actions/runs/47539191912) مستقیماً روی head یعنی `00c88ed` بود. هر دو موفق شدند و job «Test, vet, and build» و گام‌های race-enabled tests، vet و build همگی success گزارش شدند. نسخهٔ قبلی شاخه، `a574ce0`, نیز دو اجرای موفق داشت: [PR](https://github.com/mirzawho/example/actions/runs/47539091109) و [push](https://github.com/mirzawho/example/actions/runs/47539085978). این شواهد فقط runهای دقیقاً لینک‌شده و commitهایشان را ثابت می‌کنند.
 
 در همان snapshot، PR [#18](https://github.com/mirzawho/example/pull/18) باز و draft، و Issue [#9](https://github.com/mirzawho/example/issues/9) باز با وضعیت `in-progress` بود. بنابراین CI موفق است، اما بازبینی و تعیین تکلیف PR، گزارش PDF بازبینی‌شده و تحویل آن، و بسته‌شدن Issue #9 هنوز تأیید نشده‌اند. این پروژه deployment عملیاتی انجام نداده است.
 
@@ -121,13 +121,15 @@ Repository محلی ابتدا خالی و بدون commit بود؛ remote به 
 
 Git workflow هر کار را در شاخه‌ای مانند `codex/issue-2-storage` یا `codex/issue-8-integration` نگه داشت و تغییرها را از PR عبور داد؛ PRهای #10–#17 ادغام شده‌اند. شاخهٔ تحویل `codex/issue-9-delivery` از `main` منشعب شد. PR #18 هنوز draft است. جداسازی شاخه‌ها برخورد تغییر را کم کرد و مرور هر Issue را آسان‌تر کرد؛ هزینه‌اش چندین مرحلهٔ merge و نیاز به هماهنگی commit و شواهد میان agentها بود. در اجرای دوم، قرارداد تغییر بین Issueها را از قبل مشخص کن و پیش از ادغام، عنوان/بدنهٔ PR، handoff و status check همان head SHA را با هم تطبیق بده.
 
-### فاز ۲ — Storage، Core و server مشترک
+### فاز ۲ — Core & Database
 
-چرخه‌های کوچک در #2 تا #5 قرارداد ذخیره‌سازی و SDK تسک را قبل از گسترش رابط‌ها پیش بردند. تست lost-update نشان داد که race detector بی‌هشدار می‌تواند کنار خطای منطقی واقعی قرار بگیرد؛ مقایسهٔ مقدار نهایی ۲۴ update بود که از دست‌رفتن تغییرها را آشکار کرد. review نیز پذیرش snapshot ناسازگار و فایل اولیهٔ ناقص را پیدا کرد؛ این موارد با آزمون و اصلاح واقعی پیگیری شدند. در #3 و #4 بازبینی Senior تناقض انتظار timestamp و صفحه‌بندی را پیش از پذیرش RED اصلاح کرد. این تجربه نشان داد نوشتن assertion، به‌تنهایی درستی assertion را تضمین نمی‌کند.
+چرخه‌های کوچک در #2 تا #4 قرارداد ذخیره‌سازی JSON و SDK تسک را ساختند. تست lost-update نشان داد که race detector بی‌هشدار می‌تواند کنار خطای منطقی واقعی قرار بگیرد؛ مقایسهٔ مقدار نهایی ۲۴ update بود که از دست‌رفتن تغییرها را آشکار کرد. review نیز پذیرش snapshot ناسازگار و فایل اولیهٔ ناقص را پیدا کرد؛ این موارد با آزمون و اصلاح واقعی پیگیری شدند. در #3، Test Agent با تأیید Senior انتظار timestamp متناقض را اصلاح کرد؛ در #4، انتظارهای ناسازگار صفحه‌بندی پیش از تأیید RED بازبینی و اصلاح شدند. این تجربه نشان داد نوشتن assertion، به‌تنهایی درستی assertion را تضمین نمی‌کند.
 
-هم‌زمانی قراردادشده محدود است: یک نمونهٔ Store مشترک در یک فرایند. restart عادی بررسی شد؛ power-loss durability و نویسنده‌های مستقل چندفرایندی اثبات نشدند. در #5 خطای مسیر نسبی `go build ./cmd/example` از working directory تست، مشکل setup بود و با مسیر `../../cmd/example` رفع شد؛ به‌درستی به‌عنوان RED محصول ثبت نشد. این تمایز از نسبت‌دادن شکست محیط توسعه به رفتار محصول جلوگیری می‌کند.
+هم‌زمانی قراردادشده محدود است: یک نمونهٔ Store مشترک در یک فرایند. restart عادی بررسی شد؛ power-loss durability و نویسنده‌های مستقل چندفرایندی اثبات نشدند. این تمایزها مانع تعمیم نتایج آزمون به تضمین‌های خارج از قرارداد شدند.
 
-### فاز ۳ — REST، MCP و یکپارچه‌سازی
+### فاز ۳ — Interfaces
+
+فاز Interfaces شامل wiring سرور مشترک #5 و REST، MCP و یکپارچه‌سازی #6 تا #8 است. در #5 خطای مسیر نسبی `go build ./cmd/example` از working directory تست، مشکل setup بود و با مسیر `../../cmd/example` رفع شد؛ به‌درستی به‌عنوان RED محصول ثبت نشد. این تمایز از نسبت‌دادن شکست محیط توسعه به رفتار محصول جلوگیری می‌کند.
 
 در #6 تست‌ها و review بدنهٔ JSON با کلیدهای case-variant، query بدفرمت و پارامترهای تکراری را پیدا کردند که پیش از اصلاح پذیرفته می‌شدند. در #7 کلاینت رسمی MCP با transport واقعی به کشف و فراخوانی ابزارها رسید؛ review سپس timeout نشست idle و اعتبارسنجی Origin را مطرح کرد. timeout و Origin با تست و اصلاح پوشش داده شدند، اما Origin authentication نیست و پیکربندی امن برای proxyای که Host یا scheme را عوض می‌کند در محدوده ادعا نشده است. checksum وابستگی SDK هم یک بار مانع compile شد؛ با ثبت checksum رفع شد و به‌عنوان RED رفتار جا زده نشد.
 
@@ -175,7 +177,7 @@ Graphify واقعاً برای سه snapshot با commitهای `048b59a`, `53419
 {
   "component": "EngineeringRetrospectiveExplorer",
   "purpose": "مرور شاهد، اصلاح و محدودیت در چرخه‌های واقعی",
-  "inputs": {"phase": [1, 2, 3], "issue": [1, 2, 3, 4, 5, 6, 7, 8], "showLimitations": true},
+  "inputs": {"phase": [1, 2, 3, 4], "issue": [1, 2, 3, 4, 5, 6, 7, 8, 9], "showLimitations": true},
   "outputs": ["lesson", "evidence", "correction", "remaining_limit"],
   "states": ["phase_selected", "issue_selected", "evidence_open", "limitations_open"],
   "sample": {
@@ -203,6 +205,6 @@ Graphify واقعاً برای سه snapshot با commitهای `048b59a`, `53419
 6. چرا دو run موفق برای `00c88ed` اجازه نمی‌دهد PR #18 یا Issue #9 را تکمیل‌شده اعلام کنیم؟
 7. اگر زمان و تعداد handoffها محدود بود، کدام انتقال‌ها را حفظ می‌کنی تا شواهد مستقل از بین نرود؟
 
-## Snapshot جاری تحویل — Issue #9
+## فاز ۴ — Build & Delivery: وضعیت Issue #9
 
-در snapshot بالا، دو اجرای واقعی Actions برای SHA جاری `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` موفق بودند: [pull_request](https://github.com/mirzawho/example/actions/runs/47539199339) و [push](https://github.com/mirzawho/example/actions/runs/47539191912). PR #18 هنوز draft و Issue #9 هنوز باز و `in-progress` بود. بنابراین retrospective فازهای ۱ تا ۳ بر شواهد ادغام‌شده تکیه دارد، اما تحویل نهایی، approvalهای لازم و PDF نهایی هنوز در این یادداشت تأیید نشده‌اند. برای PDF مدیریتی، وضعیت Actions را با همین SHA و لینک runها ثبت و هنگام انتشار snapshot دوباره بررسی کن.
+در snapshot بالا، دو اجرای واقعی Actions برای SHA snapshot شاخه `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` موفق بودند: [pull_request](https://github.com/mirzawho/example/actions/runs/47539199339) روی merge ref آزمایشی `0bb01c5` و [push](https://github.com/mirzawho/example/actions/runs/47539191912) روی خود head. PR #18 هنوز draft و Issue #9 هنوز باز و `in-progress` بود. بنابراین retrospective فازهای ۱ تا ۳ بر شواهد ادغام‌شده تکیه دارد، اما تحویل نهایی، approvalهای لازم و PDF نهایی هنوز در این یادداشت تأیید نشده‌اند. برای PDF مدیریتی، وضعیت Actions را با SHA و لینک runها ثبت و هنگام انتشار snapshot دوباره بررسی کن.
