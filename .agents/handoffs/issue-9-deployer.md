@@ -72,7 +72,8 @@ Workflow علاوه بر تست/vet، باینری Linux amd64 را می‌سا�
 - artifact واقعی این تغییر تا push و اجرای تازه workflow وجود ندارد/تأیید نشده است. Push/merge طبق مأموریت این agent انجام نمی‌شود.
 
 ## Git Commit
-`5bfac96b876a299b70cd7fea732f1e24be9125ced6f719fb651407303b831c68` — commit پیاده‌سازی workflow و مستندات.
+- `5bfac96b876a299b70cd7fea732f1e24be9125ced6f719fb651407303b831c68` — workflow اولیه و راهنمای اجرا.
+- `ec3e0116ede14c055662821f695b4620c9defa2a7bb837c6bbeca38c0c57e703` — artifact Linux amd64 و شواهد CI پیشین.
 
 ## Next Action
 project-management-agent تغییرات را review و push را انجام دهد؛ سپس لینک run واقعی، موفقیت upload، نام artifact و URL دانلود از Actions را ثبت کند.
