@@ -39,3 +39,12 @@ FAIL github.com/mirzawho/example/internal/api
 ```
 
 This is behavioral RED: the current handler accepts the additional boolean spellings, and the published OpenAPI schema has the wrong type and no enum. Invalid-input subtests stop at the unexpected status, so their response envelope and post-request unchanged-snapshot assertions were not reached in this RED run; they remain part of the test for the corrected behavior. `gofmt` and `git diff --check` completed successfully.
+
+## Developer GREEN evidence
+Developer changed the query parser to accept exactly one `completed` value, matching the literal `true`, `false`, or `null`. `null` and omission disable the filter; empty values, duplicates, `1`, `0`, and case variants return JSON 400. The OpenAPI query schema now uses `type: string` and enum `["true", "false", "null"]`. No tests were changed.
+
+Focused command: `go test ./internal/api -run '^(TestCompletionFilterAcceptsOnlyDocumentedValues|TestOpenAPIDocumentsRESTContract)$' -count=1 -v`. Exit 0; both the exact accepted/rejected wire-value cases and the OpenAPI contract assertion passed. Invalid inputs left the stored snapshot unchanged.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+Next: Test Agent independently reruns the unchanged focused tests and full race suite.

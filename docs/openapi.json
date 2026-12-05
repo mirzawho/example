@@ -43,7 +43,7 @@
             "in": "query",
             "required": false,
             "description": "Filter by completion state. Omit the parameter or send the literal null to disable this filter.",
-            "schema": { "type": "boolean" }
+            "schema": { "type": "string", "enum": ["true", "false", "null"] }
           },
           {
             "name": "page",

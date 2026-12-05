@@ -183,13 +183,24 @@ func createTask(w http.ResponseWriter, r *http.Request, service *task.Service) {
 func listTasks(w http.ResponseWriter, r *http.Request, service *task.Service) {
 	query := r.URL.Query()
 	filter := task.Filter{}
-	if raw, present := query["completed"]; present && len(raw) != 0 && raw[0] != "" && raw[0] != "null" {
-		completed, err := strconv.ParseBool(raw[0])
-		if err != nil {
+	if raw, present := query["completed"]; present {
+		if len(raw) != 1 {
 			writeError(w, http.StatusBadRequest, "invalid completed filter")
 			return
 		}
-		filter.Completed = &completed
+		switch raw[0] {
+		case "null":
+			// The literal null disables the optional completion filter.
+		case "true":
+			completed := true
+			filter.Completed = &completed
+		case "false":
+			completed := false
+			filter.Completed = &completed
+		default:
+			writeError(w, http.StatusBadRequest, "invalid completed filter")
+			return
+		}
 	}
 	var err error
 	if filter.CreatedFrom, err = parseTimeFilter(query, "createdFrom"); err != nil {
