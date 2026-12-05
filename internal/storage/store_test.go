@@ -341,3 +341,27 @@ func TestConcurrentUpdatesPreserveAllChanges(t *testing.T) {
 		t.Error("reopened Tasks = nil, want an empty array")
 	}
 }
+
+// TestCorruptSnapshotReturnsErrorsWithoutResetting describes: Corrupt snapshot returns errors without resetting
+//
+// Read and Update report malformed JSON and preserve original bytes without running the update callback.
+func TestCorruptSnapshotReturnsErrorsWithoutResetting(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestUpdateWriteFailurePreservesPreviousSnapshot describes: Update write failure preserves previous snapshot
+//
+// A filesystem failure before replacement is reported and the previous snapshot remains intact.
+func TestUpdateWriteFailurePreservesPreviousSnapshot(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestOpenReturnsErrorForMissingParent describes: Open returns error for missing parent
+//
+// Opening a path whose parent directory is absent returns an error.
+func TestOpenReturnsErrorForMissingParent(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
