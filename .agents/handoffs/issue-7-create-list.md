@@ -1,5 +1,8 @@
 # Issue 7: MCP create and list
 
+## Senior review and GREEN handoff
+Senior independently ran `go test ./internal/mcpapi -run '^TestMCPCreateAndListTasksWithFilters$' -count=1 -v` at `94df4d6`: official client connected but discovery/catalog omitted create/list and calls returned unknown tool. Filter and persistence assertions could not establish behavior. RED approved. Developer implements only approved create/list tools and updates catalog without changing tests; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
