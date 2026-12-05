@@ -1,5 +1,8 @@
 # Issue 5: shared server wiring
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^Test(HandlersShareOneTaskServiceAndRouteCorrectly|ServerInitializationRejectsInvalidStorage)$' -v ./internal/server` at `02657fb`: both tests were discovered and failed because New returns its unimplemented error. Invalid-path error assertions alone cannot prove validation because the stub errors for all inputs; later route/shared-service assertions were not reached. RED approved. Developer implements only the approved wiring and initialization contract without changing tests; run focused and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests.
+
 ## From / To
 Senior to Developer compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
