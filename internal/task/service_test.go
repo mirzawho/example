@@ -972,3 +972,19 @@ func TestListAndDeletePropagateStorageErrors(t *testing.T) {
 	}
 	assertTaskFileBytesEqual(t, "corrupt bytes after Delete", path, corrupt)
 }
+
+// TestSoftDeleteSurvivesProcessRestart describes: Soft delete survives process restart
+//
+// A fresh process observes the hidden deleted task and its persisted tombstone after the deleting process exits.
+func TestSoftDeleteSurvivesProcessRestart(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestConcurrentListAndDeleteRemainConsistent describes: Concurrent list and delete remain consistent
+//
+// Concurrent list and delete operations on a shared store return consistent snapshots under the race detector.
+func TestConcurrentListAndDeleteRemainConsistent(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
