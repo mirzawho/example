@@ -1144,3 +1144,19 @@ func TestCompletionFilterAcceptsOnlyDocumentedValues(t *testing.T) {
 		t.Errorf("completed filter required = true, want optional")
 	}
 }
+
+// TestRejectMalformedAndDuplicateRESTQueries describes: Reject malformed and duplicate REST queries
+//
+// All REST routes reject malformed query encoding and repeated parameters without mutating stored data.
+func TestRejectMalformedAndDuplicateRESTQueries(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestRejectCaseVariantRESTBodyKeys describes: Reject case variant REST body keys
+//
+// POST and PATCH request bodies reject case variants of defined schema keys without changing stored data.
+func TestRejectCaseVariantRESTBodyKeys(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
