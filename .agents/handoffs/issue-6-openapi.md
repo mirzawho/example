@@ -1,5 +1,8 @@
 # Issue 6: OpenAPI contract
 
+## Senior review and GREEN handoff
+Senior independently ran `go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract$' -count=1 -v` at `97981af`: test compiled and was discovered, then failed because `docs/openapi.json` is absent; schema assertions were not reached. RED approved. Developer authors the OpenAPI 3.0.3 document matching the real handler and contract without modifying tests, runs focused test and `go test -race -count=1 ./...`, records results and commits. Then Test Agent independently reruns unchanged tests. Full OpenAPI specification validation requires a real validator and is separate from these targeted tests.
+
 ## From / To
 Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent GREEN.
 
