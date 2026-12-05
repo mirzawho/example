@@ -844,3 +844,19 @@ func int64Range(first, last int64) []int64 {
 func timePtr(value time.Time) *time.Time {
 	return &value
 }
+
+// TestDeleteRetainsTaskAndHidesItPersistently describes: Delete retains task and hides it persistently
+//
+// Soft deletion returns the stored task with a UTC deletion timestamp, hides it from List and Get, and survives reopen.
+func TestDeleteRetainsTaskAndHidesItPersistently(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestListAndDeletePropagateStorageErrors describes: List and delete propagate storage errors
+//
+// List and Delete propagate real storage errors without overwriting invalid data.
+func TestListAndDeletePropagateStorageErrors(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
