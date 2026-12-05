@@ -849,14 +849,126 @@ func timePtr(value time.Time) *time.Time {
 //
 // Soft deletion returns the stored task with a UTC deletion timestamp, hides it from List and Get, and survives reopen.
 func TestDeleteRetainsTaskAndHidesItPersistently(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+
+	deletedTask, err := service.Create("delete me", true)
+	if err != nil {
+		t.Fatalf("create task to delete: %v", err)
+	}
+	keptTask, err := service.Create("keep me", false)
+	if err != nil {
+		t.Fatalf("create task to keep: %v", err)
+	}
+
+	deleteBefore := time.Now().UTC()
+	gotDeleted, err := service.Delete(deletedTask.ID)
+	deleteAfter := time.Now().UTC()
+	if err != nil {
+		t.Fatalf("delete task: %v", err)
+	}
+	wantDeleted := deletedTask
+	wantDeleted.Deleted = true
+	wantDeleted.DeletedAt = gotDeleted.DeletedAt
+	assertCreatedTask(t, "deleted task result", gotDeleted, wantDeleted)
+	if gotDeleted.DeletedAt == nil {
+		t.Fatal("DeletedAt = nil, want deletion timestamp")
+	}
+	assertTransitionTimeWithin(t, "deleted task timestamp", *gotDeleted.DeletedAt, deleteBefore, deleteAfter)
+
+	if _, err := service.Get(deletedTask.ID); !errors.Is(err, task.ErrNotFound) {
+		t.Errorf("Get deleted task error = %v, want ErrNotFound", err)
+	}
+	page, err := service.List(task.Filter{}, 0, 0)
+	if err != nil {
+		t.Fatalf("List after delete: %v", err)
+	}
+	assertListPage(t, "List after delete", page, []int64{keptTask.ID}, 1, 25, 1, false)
+
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read task store after delete: %v", err)
+	}
+	wantDeletedTasks := deletedTask
+	wantDeletedTasks.Deleted = true
+	wantDeletedTasks.DeletedAt = gotDeleted.DeletedAt
+	assertCreatedSnapshot(t, "snapshot after delete", snapshot, []domain.Task{wantDeletedTasks, keptTask}, 3)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen task store: %v", err)
+	}
+	afterReopen, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read reopened task store: %v", err)
+	}
+	assertCreatedSnapshot(t, "snapshot after reopen", afterReopen, []domain.Task{wantDeletedTasks, keptTask}, 3)
+
+	beforeRejectedDeletes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read task file before rejected deletes: %v", err)
+	}
+	invalidIDs := []struct {
+		name string
+		id   int64
+	}{
+		{name: "already deleted", id: deletedTask.ID},
+		{name: "missing", id: 99},
+		{name: "zero", id: 0},
+		{name: "negative", id: -1},
+	}
+	for _, invalidID := range invalidIDs {
+		t.Run(invalidID.name, func(t *testing.T) {
+			if _, err := service.Delete(invalidID.id); !errors.Is(err, task.ErrNotFound) {
+				t.Errorf("Delete(%d) error = %v, want ErrNotFound", invalidID.id, err)
+			}
+			assertTaskFileBytesEqual(t, "task file after rejected delete", path, beforeRejectedDeletes)
+		})
+	}
 }
 
 // TestListAndDeletePropagateStorageErrors describes: List and delete propagate storage errors
 //
 // List and Delete propagate real storage errors without overwriting invalid data.
 func TestListAndDeletePropagateStorageErrors(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open task store: %v", err)
+	}
+	service := task.New(store)
+	corrupt := []byte(`{"tasks":[broken json`)
+	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
+		t.Fatalf("write corrupt task snapshot: %v", err)
+	}
+
+	if _, err := service.List(task.Filter{}, 1, 25); err == nil {
+		t.Fatal("List error = nil, want JSON syntax error")
+	} else {
+		var syntaxErr *json.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Errorf("List error = %T (%v), want JSON syntax error", err, err)
+		}
+		if errors.Is(err, task.ErrNotFound) {
+			t.Errorf("List error = %v, want storage JSON error rather than ErrNotFound", err)
+		}
+	}
+	assertTaskFileBytesEqual(t, "corrupt bytes after List", path, corrupt)
+
+	if _, err := service.Delete(1); err == nil {
+		t.Fatal("Delete error = nil, want JSON syntax error")
+	} else {
+		var syntaxErr *json.SyntaxError
+		if !errors.As(err, &syntaxErr) {
+			t.Errorf("Delete error = %T (%v), want JSON syntax error", err, err)
+		}
+		if errors.Is(err, task.ErrNotFound) {
+			t.Errorf("Delete error = %v, want storage JSON error rather than ErrNotFound", err)
+		}
+	}
+	assertTaskFileBytesEqual(t, "corrupt bytes after Delete", path, corrupt)
 }
