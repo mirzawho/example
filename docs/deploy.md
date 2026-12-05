@@ -72,4 +72,10 @@ go build -o ./bin/example ./cmd/example
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` این سه گام را روی pull request، push به `main` یا شاخه‌های `codex/**`، و اجرای دستی اجرا می‌کند: تست‌های race-enabled با شمارش یک‌باره، `go vet` و ساخت باینری سرور. فایل workflow فقط تعریف CI است؛ وضعیت اجرای واقعی GitHub Actions باید از صفحه Actions مخزن بررسی شود و از روی اجرای محلی قابل نتیجه‌گیری نیست.
+`.github/workflows/ci.yml` روی pull request، push به `main` یا شاخه‌های `codex/**`، و اجرای دستی، تست‌های race-enabled با شمارش یک‌باره، `go vet` و ساخت باینری Linux amd64 را اجرا می‌کند. پس از build موفق، باینری با نام `example-linux-amd64` و retention برابر ۱۴ روز به همان اجرای GitHub Actions بارگذاری می‌شود؛ اگر فایل build وجود نداشته باشد upload نیز شکست می‌خورد.
+
+برای دانلود، در مخزن GitHub به **Actions** بروید، یک اجرای موفق از workflow **Go CI** باز کنید و در صفحه **Summary** بخش **Artifacts**، `example-linux-amd64` را دانلود کنید. فایل دانلودی zip است؛ آن را باز کنید و روی Linux x86-64 اجرا کنید. پس از استخراج، در صورت نیاز `chmod +x example-linux-amd64` بزنید و با `./example-linux-amd64 -addr 127.0.0.1:8080 -data ./tasks.json` اجرا کنید. Artifact به همان run وابسته است، پس از ۱۴ روز منقضی می‌شود و به‌عنوان GitHub Release یا deployment منتشر نمی‌شود.
+
+شواهد زمان‌دار CI پیش از اضافه‌شدن upload step: push run [47539191912](https://github.com/mirzawho/example/actions/runs/47539191912) روی SHA `00c88ed50c746cc391c403e5052c3fe591adb22f4713688d74d94d2b5d4ddd59` در `2026-12-05 15:57:42 UTC` شروع شد و در `15:58:02 UTC` موفق شد؛ تست، vet و build هر سه موفق بودند. PR run [47539199339](https://github.com/mirzawho/example/actions/runs/47539199339) روی همان SHA در `2026-12-05 15:57:46 UTC` شروع شد و در `15:58:07 UTC` موفق شد؛ merge آزمایشی PR بود و هر سه گام موفق شدند. چون این runها پیش از تعریف upload artifact اجرا شده‌اند، artifact ندارند.
+
+تغییر فعلی workflow باید پس از push در یک run تازه بررسی شود. تا ثبت آن run، موفقیت upload و وجود artifact برای این تغییر تأیید نشده است؛ کد workflow به‌تنهایی شاهد artifact قابل دانلود نیست.

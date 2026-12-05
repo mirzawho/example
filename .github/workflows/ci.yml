@@ -29,7 +29,15 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Build server
+      - name: Build Linux amd64 server
         run: |
           mkdir -p dist
-          go build -o dist/example ./cmd/example
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/example-linux-amd64 ./cmd/example
+
+      - name: Upload Linux amd64 binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: example-linux-amd64
+          path: dist/example-linux-amd64
+          if-no-files-found: error
+          retention-days: 14
