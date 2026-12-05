@@ -48,3 +48,28 @@ Focused command: `go test ./internal/api -run '^(TestCompletionFilterAcceptsOnly
 Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
 
 Next: Test Agent independently reruns the unchanged focused tests and full race suite.
+
+## Independent Test Agent GREEN verification
+At `22e5459` (`Enforce documented completion filter values`), I made no test or product changes. Both commands passed.
+
+Focused command: `go test ./internal/api -run '^(TestCompletionFilterAcceptsOnlyDocumentedValues|TestOpenAPIDocumentsRESTContract)$' -count=1 -v`
+
+```text
+TestOpenAPIDocumentsRESTContract: PASS
+TestCompletionFilterAcceptsOnlyDocumentedValues: PASS
+  true, false, null, omitted, empty, 1, 0, T, FALSE, TRUE: PASS
+ok  github.com/mirzawho/example/internal/api  0.264s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.545s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/server   3.129s
+ok   github.com/mirzawho/example/internal/storage  4.549s
+ok   github.com/mirzawho/example/internal/task     5.854s
+```
+
+The focused query and OpenAPI assertions passed, including the invalid-input response and unchanged-snapshot checks. The complete race-enabled Go suite passed.
