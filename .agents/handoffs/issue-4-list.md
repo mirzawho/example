@@ -22,6 +22,10 @@ Developer ran `go test -run '^$' ./...`: exit 0. `internal/domain` compiled with
 ## Next action
 Focused command: `go test -count=1 -run '^Test(ListFiltersLiveTasksInclusivelyInIDOrder|ListPaginatesFilteredResults)$' -v ./internal/task`. It exited 1. All seven filtering subtests failed on their first `List` call with `task list not implemented`; the pagination test failed on its default-page call with the same error. These are behavioral failures from the deliberate implementation stub, not compilation errors or placeholder failures.
 
+Senior review found two expectation contradictions in the initial test commit. The no-argument default page covers IDs 1–25, so it overlaps the middle (page 2, size 12) and last (page 3, size 12) pages; duplicate detection now uses an additional first (page 1, size 12) result with the same size as the middle and last pages. Equal date bounds retain `Count=30` and `HasNext=true`, while their default page expects IDs 1–25 rather than all 30. These corrections preserve the contract and strengthen the pagination assertions.
+
+After those corrections, the same focused command was rerun and exited 1 with the same behavioral stub error: all seven filtering subtests fail at their first `List` call, and pagination fails at its default-page call. The reviewed assertion paths remain beyond the stub's early return and require GREEN verification once List is implemented.
+
 The first pagination call fails fast, so explicit page slices and metadata, out-of-range empty slice, duplicate detection, `perPage=100`, equal-bound pagination, max-int overflow handling, and invalid-argument assertions did not run. Those remain assertions to verify after the Developer implements List. No product files were changed.
 
 Next: Senior independently reviews this RED before Developer implements the minimal List behavior; preserve tests. Then Test Agent independently reruns focused and race regression tests.

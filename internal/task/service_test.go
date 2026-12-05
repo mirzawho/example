@@ -710,6 +710,11 @@ func TestListPaginatesFilteredResults(t *testing.T) {
 		t.Fatalf("List default page: %v", err)
 	}
 	assertListPage(t, "default page", first, int64Range(1, 25), 1, 25, 30, true)
+	firstSmall, err := service.List(filter, 1, 12)
+	if err != nil {
+		t.Fatalf("List first small page: %v", err)
+	}
+	assertListPage(t, "first small page", firstSmall, int64Range(1, 12), 1, 12, 30, true)
 
 	middle, err := service.List(filter, 2, 12)
 	if err != nil {
@@ -733,7 +738,7 @@ func TestListPaginatesFilteredResults(t *testing.T) {
 	}
 
 	seen := make(map[int64]bool, len(allIDs))
-	for _, page := range []task.Page{first, middle, last} {
+	for _, page := range []task.Page{firstSmall, middle, last} {
 		for _, listed := range page.Tasks {
 			if seen[listed.ID] {
 				t.Errorf("ID %d appeared on multiple pages", listed.ID)
@@ -756,7 +761,7 @@ func TestListPaginatesFilteredResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List equal date bounds: %v", err)
 	}
-	assertListPage(t, "equal date bounds", equal, allIDs, 1, 25, 30, true)
+	assertListPage(t, "equal date bounds", equal, int64Range(1, 25), 1, 25, 30, true)
 
 	maxInt := int(^uint(0) >> 1)
 	maxPage, err := service.List(filter, maxInt, 12)
