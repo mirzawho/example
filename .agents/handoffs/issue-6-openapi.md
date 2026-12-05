@@ -10,3 +10,23 @@ Senior to Test Agent, Senior RED review, Developer GREEN, Test Agent independent
 
 ## State and next action
 Senior generated scaffold with verified TestGen v0.1.0; this is not RED. Test Agent implements assertions and reports actual RED. Senior independently verifies before Developer authors OpenAPI document. Preserve tests; Test Agent independently reruns focused and race suite. Any validation limitation must be reported honestly; document is not automatically a proof of all runtime behavior.
+
+## Test Agent RED evidence
+Implemented the standard-library JSON contract assertions in `internal/api/handler_test.go`; no product code or OpenAPI document was added. The test is discovered and compiles. Command:
+
+```text
+go test ./internal/api -run '^TestOpenAPIDocumentsRESTContract$' -count=1 -v
+```
+
+Observed result:
+
+```text
+=== RUN   TestOpenAPIDocumentsRESTContract
+    handler_test.go:658: read OpenAPI document: open ../../docs/openapi.json: no such file or directory
+--- FAIL: TestOpenAPIDocumentsRESTContract (0.00s)
+FAIL
+FAIL github.com/mirzawho/example/internal/api 0.347s
+FAIL
+```
+
+This is the expected missing-document behavior RED, not a compile or placeholder failure. Since the document is absent, assertions about its version, endpoints, schemas, and response statuses were not reached and remain unverified until implementation. `gofmt` and `git diff --check` completed successfully.

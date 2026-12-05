@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -652,6 +653,378 @@ func assertAPIErrorResponse(t *testing.T, response *http.Response, wantStatus in
 //
 // The OpenAPI document describes the actual REST paths, request and response schemas, filters and error statuses.
 func TestOpenAPIDocumentsRESTContract(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "openapi.json"))
+	if err != nil {
+		t.Fatalf("read OpenAPI document: %v", err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode OpenAPI document JSON: %v", err)
+	}
+	if got, want := document["openapi"], "3.0.3"; got != want {
+		t.Errorf("OpenAPI version = %v, want %s", got, want)
+	}
+
+	paths := openAPIObject(t, document, "paths")
+	collection := openAPIObject(t, paths, "/api/v1/tasks")
+	taskItem := openAPIObject(t, paths, "/api/v1/tasks/{id}")
+	completionItem := openAPIObject(t, paths, "/api/v1/tasks/{id}/completed")
+	getOperation := openAPIObject(t, collection, "get")
+	postOperation := openAPIObject(t, collection, "post")
+	patchOperation := openAPIObject(t, taskItem, "patch")
+	deleteOperation := openAPIObject(t, taskItem, "delete")
+	completionOperation := openAPIObject(t, completionItem, "patch")
+	if _, exists := taskItem["get"]; exists {
+		t.Error("OpenAPI documents GET /api/v1/tasks/{id}; GET-by-ID is not part of this contract")
+	}
+
+	assertOpenAPIStatuses(t, document, "GET /api/v1/tasks", getOperation, []string{"200", "400", "405", "500"})
+	assertOpenAPIStatuses(t, document, "POST /api/v1/tasks", postOperation, []string{"201", "400", "405", "500"})
+	assertOpenAPIStatuses(t, document, "PATCH /api/v1/tasks/{id}", patchOperation, []string{"200", "400", "404", "405", "500"})
+	assertOpenAPIStatuses(t, document, "DELETE /api/v1/tasks/{id}", deleteOperation, []string{"200", "400", "404", "405", "500"})
+	assertOpenAPIStatuses(t, document, "PATCH /api/v1/tasks/{id}/completed", completionOperation, []string{"200", "400", "404", "405", "500"})
+
+	pathID := findOpenAPIParameter(t, document, taskItem, patchOperation, "id", "path")
+	if pathID["required"] != true {
+		t.Error("path parameter id is not required")
+	}
+	pathIDSchema := resolveOpenAPIObject(t, document, pathID["schema"], "path parameter id schema")
+	assertOpenAPIType(t, "path parameter id", pathIDSchema, "integer")
+	if minimum, ok := pathIDSchema["minimum"].(float64); !ok || minimum != 1 {
+		t.Errorf("path parameter id minimum = %v, want 1", pathIDSchema["minimum"])
+	}
+
+	queryParameters := map[string]map[string]any{}
+	for _, parameter := range openAPIParameters(t, document, collection, getOperation) {
+		if parameter["in"] == "query" {
+			if name, ok := parameter["name"].(string); ok {
+				queryParameters[name] = parameter
+			}
+		}
+	}
+	for _, name := range []string{"createdFrom", "createdTo", "completed", "page", "perpage"} {
+		if _, ok := queryParameters[name]; !ok {
+			t.Errorf("GET /api/v1/tasks query parameter %q is undocumented", name)
+		}
+	}
+	for _, name := range []string{"createdFrom", "createdTo"} {
+		parameter := queryParameters[name]
+		if parameter == nil {
+			continue
+		}
+		schema := resolveOpenAPIObject(t, document, parameter["schema"], name+" schema")
+		assertOpenAPIType(t, name, schema, "string")
+		hasDate, hasDateTime := openAPIDateFormats(schema)
+		description := strings.ToUpper(fmt.Sprint(parameter["description"]))
+		if !(hasDate && hasDateTime) && !(strings.Contains(description, "RFC3339") && strings.Contains(description, "YYYY-MM-DD")) {
+			t.Errorf("%s does not document RFC3339/date input formats", name)
+		}
+		if parameter["required"] == true {
+			t.Errorf("%s query parameter required = true, want optional", name)
+		}
+	}
+	if parameter := queryParameters["completed"]; parameter != nil {
+		schema := resolveOpenAPIObject(t, document, parameter["schema"], "completed filter schema")
+		assertOpenAPIType(t, "completed filter", schema, "boolean")
+		if !strings.Contains(strings.ToLower(fmt.Sprint(parameter["description"])), "null") {
+			t.Error("completed filter description does not specify that null disables the filter")
+		}
+		if parameter["required"] == true {
+			t.Error("completed query parameter required = true, want optional")
+		}
+	}
+	if parameter := queryParameters["page"]; parameter != nil {
+		schema := resolveOpenAPIObject(t, document, parameter["schema"], "page schema")
+		assertOpenAPIType(t, "page", schema, "integer")
+		assertOpenAPIDefault(t, "page", schema, float64(1))
+		assertOpenAPIOptionalMinimum(t, "page", parameter, document, 1)
+	}
+	if parameter := queryParameters["perpage"]; parameter != nil {
+		schema := resolveOpenAPIObject(t, document, parameter["schema"], "perpage schema")
+		assertOpenAPIType(t, "perpage", schema, "integer")
+		assertOpenAPIDefault(t, "perpage", schema, float64(25))
+		assertOpenAPIOptionalMinimum(t, "perpage", parameter, document, 1)
+		if maximum, ok := schema["maximum"].(float64); !ok || maximum != 100 {
+			t.Errorf("perpage maximum = %v, want 100", schema["maximum"])
+		}
+	}
+
+	assertOpenAPIRequestBody(t, document, "POST /api/v1/tasks", postOperation, []string{"text"}, map[string]string{"text": "string", "completed": "boolean"})
+	assertOpenAPIRequestBody(t, document, "PATCH /api/v1/tasks/{id}", patchOperation, []string{"text"}, map[string]string{"text": "string", "completed": "boolean"})
+	assertOpenAPIRequestBody(t, document, "PATCH /api/v1/tasks/{id}/completed", completionOperation, []string{"completed"}, map[string]string{"completed": "boolean"})
+	postBody := resolveOpenAPIObject(t, document, postOperation["requestBody"], "POST request body")
+	postSchema := openAPIRequestSchema(t, document, postBody, "POST request body")
+	postProperties := openAPIObject(t, postSchema, "properties")
+	completedSchema := resolveOpenAPIObject(t, document, postProperties["completed"], "POST completed schema")
+	assertOpenAPIDefault(t, "POST completed", completedSchema, false)
+
+	components := openAPIObject(t, document, "components")
+	schemas := openAPIObject(t, components, "schemas")
+	taskSchema := resolveOpenAPIObject(t, document, schemas["Task"], "Task schema")
+	taskProperties := openAPIObject(t, taskSchema, "properties")
+	for name, wantType := range map[string]string{
+		"id": "integer", "text": "string", "completed": "boolean", "createdAt": "string",
+		"completedAt": "string", "deleted": "boolean", "deletedAt": "string",
+	} {
+		property, ok := taskProperties[name]
+		if !ok {
+			t.Errorf("Task schema is missing property %q", name)
+			continue
+		}
+		propertySchema := resolveOpenAPIObject(t, document, property, "Task."+name+" schema")
+		assertOpenAPIType(t, "Task."+name, propertySchema, wantType)
+	}
+	assertOpenAPIRequired(t, "Task", taskSchema, []string{"id", "text", "completed", "createdAt", "completedAt", "deleted", "deletedAt"})
+
+	getResponseSchema := openAPIResponseSchema(t, document, getOperation, "200", "GET response")
+	getProperties := openAPIObject(t, getResponseSchema, "properties")
+	dataSchema := resolveOpenAPIObject(t, document, getProperties["data"], "GET data schema")
+	assertOpenAPIType(t, "GET data", dataSchema, "array")
+	items := resolveOpenAPIObject(t, document, dataSchema["items"], "GET data items schema")
+	if ref, ok := items["$ref"].(string); !ok || !strings.HasSuffix(ref, "/Task") {
+		t.Errorf("GET data items reference = %v, want Task schema reference", items["$ref"])
+	}
+	pagination := resolveOpenAPIObject(t, document, getProperties["pagination"], "pagination schema")
+	paginationProperties := openAPIObject(t, pagination, "properties")
+	for name, wantType := range map[string]string{"page": "integer", "perpage": "integer", "has_next": "boolean", "count": "integer"} {
+		property, ok := paginationProperties[name]
+		if !ok {
+			t.Errorf("pagination schema is missing property %q", name)
+			continue
+		}
+		assertOpenAPIType(t, "pagination."+name, resolveOpenAPIObject(t, document, property, "pagination."+name), wantType)
+	}
+	for _, operation := range []struct {
+		name string
+		op   map[string]any
+		code string
+	}{
+		{"POST response", postOperation, "201"},
+		{"PATCH response", patchOperation, "200"},
+		{"DELETE response", deleteOperation, "200"},
+		{"completion response", completionOperation, "200"},
+	} {
+		schema := openAPIResponseSchema(t, document, operation.op, operation.code, operation.name)
+		properties := openAPIObject(t, schema, "properties")
+		data := resolveOpenAPIObject(t, document, properties["data"], operation.name+" data schema")
+		if ref, ok := data["$ref"].(string); !ok || !strings.HasSuffix(ref, "/Task") {
+			t.Errorf("%s data reference = %v, want Task schema reference", operation.name, data["$ref"])
+		}
+	}
+	for _, operation := range []struct {
+		name        string
+		op          map[string]any
+		includes404 bool
+	}{
+		{"GET /api/v1/tasks", getOperation, false},
+		{"POST /api/v1/tasks", postOperation, false},
+		{"PATCH /api/v1/tasks/{id}", patchOperation, true},
+		{"DELETE /api/v1/tasks/{id}", deleteOperation, true},
+		{"PATCH /api/v1/tasks/{id}/completed", completionOperation, true},
+	} {
+		for _, code := range []string{"400", "404", "405", "500"} {
+			if code == "404" && !operation.includes404 {
+				continue
+			}
+			responses := openAPIObject(t, operation.op, "responses")
+			if _, ok := responses[code]; !ok {
+				continue
+			}
+			errorSchema := openAPIResponseSchema(t, document, operation.op, code, operation.name+" error")
+			errorProperties := openAPIObject(t, errorSchema, "properties")
+			errorProperty, ok := errorProperties["error"]
+			if !ok {
+				t.Errorf("%s %s error schema is missing error field", operation.name, code)
+				continue
+			}
+			assertOpenAPIType(t, operation.name+" error field", resolveOpenAPIObject(t, document, errorProperty, operation.name+" error field"), "string")
+		}
+	}
+}
+
+func openAPIObject(t *testing.T, parent map[string]any, key string) map[string]any {
+	t.Helper()
+	value, ok := parent[key]
+	if !ok {
+		t.Fatalf("OpenAPI object is missing %q", key)
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		t.Fatalf("OpenAPI %q has type %T, want object", key, value)
+	}
+	return object
+}
+
+func resolveOpenAPIObject(t *testing.T, document map[string]any, value any, label string) map[string]any {
+	t.Helper()
+	object, ok := value.(map[string]any)
+	if !ok {
+		t.Fatalf("%s has type %T, want object", label, value)
+	}
+	ref, hasRef := object["$ref"].(string)
+	if !hasRef {
+		return object
+	}
+	if !strings.HasPrefix(ref, "#/") {
+		t.Fatalf("%s has unsupported reference %q", label, ref)
+	}
+	var current any = document
+	for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		parent, ok := current.(map[string]any)
+		if !ok {
+			t.Fatalf("%s reference %q traverses non-object at %q", label, ref, part)
+		}
+		current, ok = parent[part]
+		if !ok {
+			t.Fatalf("%s reference %q has missing component %q", label, ref, part)
+		}
+	}
+	resolved, ok := current.(map[string]any)
+	if !ok {
+		t.Fatalf("%s reference %q resolves to %T, want object", label, ref, current)
+	}
+	return resolved
+}
+
+func openAPIParameters(t *testing.T, document map[string]any, pathItem, operation map[string]any) []map[string]any {
+	t.Helper()
+	var parameters []map[string]any
+	for _, value := range append(openAPIArray(t, pathItem["parameters"], "path parameters"), openAPIArray(t, operation["parameters"], "operation parameters")...) {
+		parameters = append(parameters, resolveOpenAPIObject(t, document, value, "parameter"))
+	}
+	return parameters
+}
+
+func openAPIArray(t *testing.T, value any, label string) []any {
+	t.Helper()
+	if value == nil {
+		return nil
+	}
+	array, ok := value.([]any)
+	if !ok {
+		t.Fatalf("%s has type %T, want array", label, value)
+	}
+	return array
+}
+
+func findOpenAPIParameter(t *testing.T, document map[string]any, pathItem, operation map[string]any, name, location string) map[string]any {
+	t.Helper()
+	for _, parameter := range openAPIParameters(t, document, pathItem, operation) {
+		if parameter["name"] == name && parameter["in"] == location {
+			return parameter
+		}
+	}
+	t.Fatalf("OpenAPI parameter %s in %s not found", name, location)
+	return nil
+}
+
+func assertOpenAPIStatuses(t *testing.T, document map[string]any, label string, operation map[string]any, codes []string) {
+	t.Helper()
+	responses := openAPIObject(t, operation, "responses")
+	for _, code := range codes {
+		response := resolveOpenAPIObject(t, document, responses[code], label+" response "+code)
+		content := openAPIObject(t, response, "content")
+		if _, ok := content["application/json"]; !ok {
+			t.Errorf("%s response %s does not document application/json", label, code)
+		}
+	}
+}
+
+func assertOpenAPIType(t *testing.T, label string, schema map[string]any, want string) {
+	t.Helper()
+	if got := schema["type"]; got != want {
+		t.Errorf("%s schema type = %v, want %s", label, got, want)
+	}
+}
+
+func assertOpenAPIDefault(t *testing.T, label string, schema map[string]any, want any) {
+	t.Helper()
+	if got := schema["default"]; got != want {
+		t.Errorf("%s default = %v, want %v", label, got, want)
+	}
+}
+
+func assertOpenAPIRequestBody(t *testing.T, document map[string]any, label string, operation map[string]any, required []string, propertyTypes map[string]string) {
+	t.Helper()
+	body := resolveOpenAPIObject(t, document, operation["requestBody"], label+" request body")
+	if body["required"] != true {
+		t.Errorf("%s request body required = %v, want true", label, body["required"])
+	}
+	schema := openAPIRequestSchema(t, document, body, label+" request body")
+	assertOpenAPIType(t, label+" request", schema, "object")
+	properties := openAPIObject(t, schema, "properties")
+	for name, wantType := range propertyTypes {
+		property, ok := properties[name]
+		if !ok {
+			t.Errorf("%s request is missing property %q", label, name)
+			continue
+		}
+		assertOpenAPIType(t, label+"."+name, resolveOpenAPIObject(t, document, property, label+"."+name), wantType)
+	}
+	if schema["additionalProperties"] != false {
+		t.Errorf("%s additionalProperties = %v, want false", label, schema["additionalProperties"])
+	}
+	assertOpenAPIRequired(t, label, schema, required)
+}
+
+func openAPIRequestSchema(t *testing.T, document map[string]any, body map[string]any, label string) map[string]any {
+	t.Helper()
+	content := openAPIObject(t, body, "content")
+	jsonContent := openAPIObject(t, content, "application/json")
+	return resolveOpenAPIObject(t, document, jsonContent["schema"], label+" schema")
+}
+
+func openAPIResponseSchema(t *testing.T, document map[string]any, operation map[string]any, code, label string) map[string]any {
+	t.Helper()
+	responses := openAPIObject(t, operation, "responses")
+	response := resolveOpenAPIObject(t, document, responses[code], label+" response")
+	content := openAPIObject(t, response, "content")
+	jsonContent := openAPIObject(t, content, "application/json")
+	return resolveOpenAPIObject(t, document, jsonContent["schema"], label+" response schema")
+}
+
+func assertOpenAPIRequired(t *testing.T, label string, schema map[string]any, want []string) {
+	t.Helper()
+	got := map[string]bool{}
+	for _, item := range openAPIArray(t, schema["required"], label+" required fields") {
+		if name, ok := item.(string); ok {
+			got[name] = true
+		}
+	}
+	for _, name := range want {
+		if !got[name] {
+			t.Errorf("%s required fields %v do not include %q", label, got, name)
+		}
+	}
+}
+
+func openAPIDateFormats(schema map[string]any) (hasDate, hasDateTime bool) {
+	format, _ := schema["format"].(string)
+	if format == "date" {
+		hasDate = true
+	}
+	if format == "date-time" {
+		hasDateTime = true
+	}
+	for _, key := range []string{"oneOf", "anyOf", "allOf"} {
+		children, _ := schema[key].([]any)
+		for _, value := range children {
+			if child, ok := value.(map[string]any); ok {
+				childDate, childDateTime := openAPIDateFormats(child)
+				hasDate = hasDate || childDate
+				hasDateTime = hasDateTime || childDateTime
+			}
+		}
+	}
+	return hasDate, hasDateTime
+}
+
+func assertOpenAPIOptionalMinimum(t *testing.T, label string, parameter map[string]any, document map[string]any, want float64) {
+	t.Helper()
+	schema := resolveOpenAPIObject(t, document, parameter["schema"], label+" schema")
+	minimum, ok := schema["minimum"].(float64)
+	if !ok || minimum != want {
+		t.Errorf("%s minimum = %v, want %v", label, schema["minimum"], want)
+	}
 }
