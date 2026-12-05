@@ -1,11 +1,13 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/mirzawho/example/internal/domain"
 	"github.com/mirzawho/example/internal/storage"
 )
 
@@ -78,6 +80,60 @@ func TestReadExistingSnapshot(t *testing.T) {
 //
 // Opening a missing file in an existing directory creates a persistent empty JSON snapshot with next ID 1; reading and reopening returns the same empty state.
 func TestOpenCreatesMissingSnapshot(t *testing.T) {
-	// TODO: Implement test.
-	t.Fatal("test not implemented")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snapshot.json")
+
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("open missing snapshot: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("snapshot file does not exist after Open: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read created snapshot file: %v", err)
+	}
+	var persisted domain.Snapshot
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatalf("decode created snapshot JSON: %v", err)
+	}
+	if persisted.Tasks == nil {
+		t.Fatal("persisted tasks = nil, want an empty JSON array")
+	}
+	if len(persisted.Tasks) != 0 {
+		t.Errorf("len(persisted tasks) = %d, want 0", len(persisted.Tasks))
+	}
+	if persisted.NextID != 1 {
+		t.Errorf("persisted next ID = %d, want 1", persisted.NextID)
+	}
+
+	checkEmptySnapshot := func(label string, got domain.Snapshot) {
+		t.Helper()
+		if got.Tasks == nil {
+			t.Errorf("%s tasks = nil, want an empty slice", label)
+		} else if len(got.Tasks) != 0 {
+			t.Errorf("%s task count = %d, want 0", label, len(got.Tasks))
+		}
+		if got.NextID != 1 {
+			t.Errorf("%s next ID = %d, want 1", label, got.NextID)
+		}
+	}
+
+	snapshot, err := store.Read()
+	if err != nil {
+		t.Fatalf("read created snapshot: %v", err)
+	}
+	checkEmptySnapshot("first read", snapshot)
+
+	reopened, err := storage.Open(path)
+	if err != nil {
+		t.Fatalf("reopen created snapshot: %v", err)
+	}
+	afterRestart, err := reopened.Read()
+	if err != nil {
+		t.Fatalf("read snapshot after reopening: %v", err)
+	}
+	checkEmptySnapshot("read after reopening", afterRestart)
 }
