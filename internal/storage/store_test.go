@@ -73,3 +73,11 @@ func TestReadExistingSnapshot(t *testing.T) {
 		t.Errorf("snapshot file changed during read: before %q, after %q", before, after)
 	}
 }
+
+// TestOpenCreatesMissingSnapshot describes: Open creates missing snapshot
+//
+// Opening a missing file in an existing directory creates a persistent empty JSON snapshot with next ID 1; reading and reopening returns the same empty state.
+func TestOpenCreatesMissingSnapshot(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
