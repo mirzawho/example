@@ -1,0 +1,14 @@
+# Issue 8: executable REST/MCP integration
+
+## From / To
+Senior to Test Agent, Senior review; Developer only for demonstrated defects; independent Test Agent verification after a fix.
+
+## Scenarios and scope
+`TestRESTAndMCPSharePersistedTaskLifecycle`: build and run the actual `cmd/example` executable with temp JSON path and loopback port, use real REST HTTP and official Go MCP SDK v1.9.0 client with Streamable HTTP. Initialize and verify all six tool names/catalog and call each. Create via REST then inspect/edit/complete/list/delete via MCP; create and edit or complete via MCP then observe and mutate via REST. Check filters (inclusive times, completed) and pagination/count/has_next in both interfaces on shared state, soft deletion hidden from lists and retained with timestamp in actual JSON. Check representative invalid REST/MCP input errors without unintended writes. Stop/reap first process, start a fresh executable on same file and verify both interfaces see expected live and tombstone state and IDs continue. No in-memory/fake handler in this test.
+
+`TestRESTAndMCPConcurrentOperationsRemainConsistent`: build the actual executable with `go build -race`, launch against one temp JSON store, perform a bounded number of concurrent task creates via both real REST and official MCP client(s); collect all errors, verify unique IDs and final matching counts/list on both interfaces and persisted file. Stop/reap subprocess and check its stderr/exit evidence for race detector diagnostics. State explicitly if race instrumentation is unavailable on environment rather than claim it ran. No multi-process simultaneous writers or crash durability claim.
+
+Both tests use bounded readiness/deadline and cleanup of child processes and client sessions. Avoid fixed ports; record any reserve/release bind race. Keep test assertions focused on integration, relying on existing detailed unit/protocol tests for exhaustive input permutations.
+
+## State and next action
+Senior generated two placeholders with verified TestGen v0.1.0; placeholders are not RED. Test Agent implements assertions and runs focused tests. If an integration scenario passes initially, report the actual GREEN; do not manufacture RED. If failure is a real product defect, Senior independently verifies before Developer fixes without weakening tests. Test Agent independently reruns after fixes; Senior and separate reviewer inspect final evidence.
