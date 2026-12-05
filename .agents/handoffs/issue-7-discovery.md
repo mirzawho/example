@@ -38,3 +38,12 @@ FAIL
 ```
 
 The client reaches the `/mcp` handler, whose current stub returns HTTP 501; the official client's `initialize` request therefore fails. This is behavioral RED, not a placeholder or build failure. Since session initialization fails, `tools/list`, the catalog schema assertions, and `tools/call` assertions are not reached in this run and remain unverified until the MCP handler is implemented. `git diff -- go.mod go.sum` was empty after the dependency fix; `gofmt` and `git diff --check` completed successfully.
+
+## Developer GREEN evidence
+Developer replaced the 501 stub with the official SDK implementation: `mcp.NewServer`, a registered `catalog` tool using `mcp.AddTool` and an object input schema, and `mcp.NewStreamableHTTPHandler` serving the same server for HTTP sessions. The catalog result describes the catalog tool currently available. The dependency is now a direct requirement pinned to `github.com/modelcontextprotocol/go-sdk v1.9.0`; `go mod tidy` recorded the SDK's transitive module metadata. No tests were changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPClientDiscoversCatalogOverHTTP$' -count=1 -v`. Exit 0; the official client connected over Streamable HTTP, discovered the catalog tool and object schema, and called it successfully with useful description text.
+
+Full command: `go test -race -count=1 ./...`. Exit 0; `internal/api`, `internal/mcpapi`, `internal/server`, `internal/storage`, and `internal/task` passed under the race detector; `cmd/example` and `internal/domain` have no test files.
+
+This cycle implements only discovery and catalog. The remaining five MCP tools and executable MCP wiring remain later work.
