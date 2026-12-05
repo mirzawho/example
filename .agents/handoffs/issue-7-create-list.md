@@ -10,3 +10,24 @@ Senior to Test Agent RED, Senior review, Developer GREEN, Test Agent independent
 
 ## State and next action
 Senior generated scaffold using verified TestGen v0.1.0; this is not RED. Test Agent adds official client assertions, records actual RED; Senior verifies before Developer minimum GREEN. Preserve tests; Test Agent independently reruns focused and race suite. No fake product capability.
+
+## Test Agent RED evidence
+Implemented the test with the official Go SDK v1.9.0 client and `StreamableClientTransport` over a real `httptest.Server` backed by a temporary file Store and Task Service. It checks `tools/list` schemas and descriptions, exact text/empty-text creates and completion defaults, persistence after reopen, catalog descriptions, date-boundary and completion filters, and pagination. No product implementation was changed.
+
+Focused command: `go test ./internal/mcpapi -run '^TestMCPCreateAndListTasksWithFilters$' -count=1 -v`
+
+The test compiled and was discovered. It connected over Streamable HTTP and produced these behavioral failures:
+
+```text
+tools/list did not advertise "create_task"
+tools/list did not advertise "list_tasks"
+call create_task: calling "tools/call": unknown tool "create_task"  (twice)
+successful create_task results = 0, want 2
+reopened snapshot has 4 tasks and next ID 5, want 6 tasks and next ID 7
+catalog cannot describe undiscovered tool "create_task"
+catalog cannot describe undiscovered tool "list_tasks"
+call list_tasks: calling "tools/call": unknown tool "list_tasks"  (five filter/page scenarios)
+FAIL github.com/mirzawho/example/internal/mcpapi
+```
+
+This is behavioral RED, not a compile or placeholder failure: the connected server only exposes `catalog` and the official client rejects calls to the absent tools. Because both tools are absent, successful create-result/schema assertions and list data, date-boundary, completion-filter, and pagination assertions are not reached; the reopened snapshot confirms no creates occurred. `gofmt` and `git diff --check` completed successfully.
