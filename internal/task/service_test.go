@@ -622,3 +622,19 @@ func TestTaskChangesSurviveProcessRestart(t *testing.T) {
 		}
 	}
 }
+
+// TestListFiltersLiveTasksInclusivelyInIDOrder describes: List filters live tasks inclusively in ID order
+//
+// List applies optional completion and inclusive creation-time filters together, excludes deleted tasks and orders by ID.
+func TestListFiltersLiveTasksInclusivelyInIDOrder(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestListPaginatesFilteredResults describes: List paginates filtered results
+//
+// List applies page defaults and limits and returns total filtered count and has-next metadata safely.
+func TestListPaginatesFilteredResults(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
