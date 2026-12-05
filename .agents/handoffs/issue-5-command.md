@@ -1,5 +1,8 @@
 # Issue 5: executable startup and configuration
 
+## Senior review and GREEN handoff
+Senior independently ran `go test -count=1 -run '^TestCommandStartsServerAndReportsConfigurationErrors$' -v ./internal/server` at `59a079c`; binary built, test discovered, child exited before readiness with `command startup not implemented`. Subsequent HTTP/config assertions did not run. RED approved. Developer implements only the approved command startup and configuration contract without changing tests; run focused test and `go test -race -count=1 ./...`, record results and commit. Then Test Agent independently reruns unchanged tests. The test reserves and releases a local port, leaving a documented small bind race.
+
 ## From / To
 Senior to Developer compile surface, Test Agent RED, Senior review, Developer GREEN, Test Agent independent GREEN.
 
