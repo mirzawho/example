@@ -5,7 +5,7 @@
 ## From Agent
 Senior Agent.
 ## To Agent
-Test Agent; coordinator to arrange the minimal compile-ready contract surface with Developer when needed.
+Developer Agent.
 ## Objective
 Verify the first small storage behavior: open an existing valid snapshot and read its contents without changing the file.
 ## Scope
@@ -21,7 +21,7 @@ JSON storage must read the task fields and preserve the incremental next ID. The
 ## Completed Work
 Senior documented both SDK contracts and generated the named placeholder with official TestGen v0.1.0; no assertion or product code was written.
 ## Test Evidence
-TestGen reported `Created TestReadExistingSnapshot` in the previous handoff. The earlier command `GO111MODULE=off go test -count=1 -run '^TestReadExistingSnapshot$' ./internal/storage` is stale now that `go.mod` exists: rerunning it exits during package setup because module imports cannot be resolved in GOPATH mode, so it does not discover or exercise the test. In module mode, `go test -list '^TestReadExistingSnapshot$' ./internal/storage` prints `TestReadExistingSnapshot` and exits 0. Focused RED command: `go test -count=1 -run '^TestReadExistingSnapshot$' ./internal/storage`; it exits 1 with `store_test.go:35: read existing snapshot: storage read not implemented`. This is a behavioral RED: the test compiled, was discovered, opened the existing fixture, and failed at the expected `Read` behavior, not at compilation or a placeholder. The fixture assertions cover `NextID`, all task fields including null timestamps, and byte-for-byte unchanged file contents; execution currently reaches the `Read` error before later assertions.
+TestGen reported `Created TestReadExistingSnapshot` in the previous handoff. In module mode, Test Agent observed discovery and a failure from the unimplemented `Read` operation. Senior independently ran `go test -count=1 -run '^TestReadExistingSnapshot$' -v ./internal/storage`: exit 1, `=== RUN TestReadExistingSnapshot`, then `store_test.go:35: read existing snapshot: storage read not implemented`. The test compiled and exercised the public API against a real fixture; `Open` currently only stores the path and `Read` returns a deliberate unimplemented error without reading the file. The failure shows the required successful read is absent, not a TestGen placeholder or compilation failure. Later field and unchanged-file assertions exist but have not yet been reached. Senior accepts this behavioral RED for this narrowly scoped cycle.
 ## Decisions
 One shared store instance per process; no inter-process locking guarantee. Defaults and further edge cases are outside this first cycle. See architecture for remaining contracts and decisions.
 ## Blockers
@@ -29,6 +29,6 @@ None for this cycle. The test/API compile-ready surface is available and the tes
 ## Git Commit
 See the commit containing this handoff; avoid embedding a self-referential hash.
 ## Next Action
-Senior reviews the resulting behavioral RED before Developer implements behavior.
+Developer implements the minimum valid existing-file read behavior in `internal/storage/store.go` using the approved contract, without changing, removing, skipping or weakening the approved test. Run `go test -count=1 -run '^TestReadExistingSnapshot$' -v ./internal/storage`, record the actual result, update this handoff and commit. Then Test Agent independently reruns the approved test without modifying it; Senior reviews the evidence. Missing-file creation, write behavior and other scenarios remain separate cycles.
 ## Acceptance Criteria
-The test exercises actual `Open` and `Read`, checks every field and the unchanged file, is discovered and fails for the intended missing behavior rather than compilation or placeholder failure. No unrelated scenarios or product functionality are included in this cycle.
+GREEN requires the approved test to be discovered and pass, including every field and the unchanged-file checks. No unrelated scenarios or product functionality are included in this cycle; this cycle alone does not establish persistence writes, concurrency or complete storage.
