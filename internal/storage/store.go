@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 
 	"github.com/mirzawho/example/internal/domain"
@@ -14,6 +15,20 @@ type Store struct {
 
 // Open prepares a store for the snapshot at path.
 func Open(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+
+		initial := domain.Snapshot{Tasks: []domain.Task{}, NextID: 1}
+		data, err := json.Marshal(initial)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			return nil, err
+		}
+	}
 	return &Store{path: path}, nil
 }
 
