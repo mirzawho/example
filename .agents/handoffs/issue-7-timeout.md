@@ -10,3 +10,10 @@ Official SDK v1.9.0 `StreamableHTTPOptions.SessionTimeout` zero leaves idle sess
 
 ## State and next action
 Senior generated scaffold with verified TestGen v0.1.0; this is not RED. Developer adds only compile-ready `DefaultSessionTimeout` and `NewWithSessionTimeout` that currently delegates to existing `New` without enforcing timeout, no tests changed; Test Agent fills assertions and records behavioral RED. Senior verifies before Developer connects SDK SessionTimeout. Independent focused repeated race checks and full race suite after GREEN.
+
+## Developer compile-surface evidence
+Added exported `DefaultSessionTimeout = 30 * time.Minute` and `NewWithSessionTimeout(*task.Service, time.Duration) http.Handler`. As scoped for this preparation step, the constructor delegates to `New` and ignores the duration; it does not yet configure SDK session expiry. Tests were not changed. The official SDK v1.9.0 `mcp/streamable.go` documents `StreamableHTTPOptions.SessionTimeout` and states that zero leaves idle sessions open indefinitely.
+
+Compile command: `go test -run '^$' ./...`
+
+Result: PASS for all packages; no tests were run. Next, Test Agent adds the short-timeout behavioral scenario and records RED before the implementation cycle.

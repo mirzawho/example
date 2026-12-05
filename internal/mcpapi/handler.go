@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	// DefaultSessionTimeout is the production idle-session duration.
+	DefaultSessionTimeout = 30 * time.Minute
+
 	catalogDescription   = "Lists the names and descriptions of MCP tools currently available on this server."
 	createDescription    = "Creates a task while preserving its text and optional completion state."
 	listDescription      = "Lists live tasks with optional creation-time and completion filters and pagination."
@@ -143,6 +146,12 @@ func New(service *task.Service) http.Handler {
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
 	}, nil)
+}
+
+// NewWithSessionTimeout is the configurable idle-session handler API.
+// It currently delegates to New; timeout enforcement is added in the behavior cycle.
+func NewWithSessionTimeout(service *task.Service, _ time.Duration) http.Handler {
+	return New(service)
 }
 
 func registerCatalog(server *mcp.Server) {
