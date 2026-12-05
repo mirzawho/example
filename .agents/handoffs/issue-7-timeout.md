@@ -34,6 +34,33 @@ Result: PASS for `internal/api`, `internal/mcpapi`, `internal/server`, `internal
 
 Limitation: timeout validation uses real timers (600 ms in the focused scenario), so scheduling and runtime load can affect timing despite bounded client deadlines and repeated success.
 
+## Independent Test Agent GREEN verification
+At `12538b5` (`Enforce MCP idle session timeout`), I made no test or product changes. I ran the timing-sensitive focused command before the full suite to reduce scheduling contention.
+
+Focused race command: `go test -race -count=3 -run '^TestIdleMCPSessionsExpireWhileActiveSessionsPersist$' -v ./internal/mcpapi`
+
+```text
+TestIdleMCPSessionsExpireWhileActiveSessionsPersist: PASS (2.47s)
+TestIdleMCPSessionsExpireWhileActiveSessionsPersist: PASS (2.47s)
+TestIdleMCPSessionsExpireWhileActiveSessionsPersist: PASS (2.61s)
+PASS
+ok  github.com/mirzawho/example/internal/mcpapi  8.939s
+```
+
+Full command: `go test -race -count=1 ./...`
+
+```text
+?    github.com/mirzawho/example/cmd/example       [no test files]
+ok   github.com/mirzawho/example/internal/api      1.506s
+?    github.com/mirzawho/example/internal/domain   [no test files]
+ok   github.com/mirzawho/example/internal/mcpapi   3.986s
+ok   github.com/mirzawho/example/internal/server   4.609s
+ok   github.com/mirzawho/example/internal/storage  4.447s
+ok   github.com/mirzawho/example/internal/task     5.692s
+```
+
+All three focused race repetitions and the full race-enabled Go suite passed. The real-timer scheduling limitation described above remains.
+
 ## Test Agent RED evidence
 Implemented the test with two independent official SDK v1.9.0 Streamable HTTP sessions, pinning the client protocol to `2025-11-25` per the SDK's own `TestStreamableSessionTimeout` guidance. The idle session receives no requests for three times the configured 600 ms timeout. A second session sends successful `tools/list` requests every 150 ms for four timeout intervals, then receives one more successful request. The test checks the idle session specifically returns `mcp.ErrSessionMissing`, the SDK signal that the server has closed the session. The production default is asserted to equal 30 minutes. No product implementation was changed.
 
