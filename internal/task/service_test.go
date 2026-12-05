@@ -274,3 +274,27 @@ func assertTransitionTimeWithin(t *testing.T, label string, got, before, after t
 		t.Errorf("%s time = %s, want within [%s, %s]", label, got, before, after)
 	}
 }
+
+// TestGetAndMutationsRejectAbsentOrDeletedTasks describes: Get and mutations reject absent or deleted tasks
+//
+// Get, Edit, and SetCompleted return ErrNotFound for invalid, absent, or soft-deleted IDs without changing stored data.
+func TestGetAndMutationsRejectAbsentOrDeletedTasks(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestTaskOperationsPropagateStorageErrors describes: Task operations propagate storage errors
+//
+// Task operations report storage failures without reporting success or altering corrupted data.
+func TestTaskOperationsPropagateStorageErrors(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
+
+// TestConcurrentTaskCreationAssignsUniqueIDs describes: Concurrent task creation assigns unique IDs
+//
+// Concurrent Create calls through a shared store persist unique increasing IDs without lost tasks.
+func TestConcurrentTaskCreationAssignsUniqueIDs(t *testing.T) {
+	// TODO: Implement test.
+	t.Fatal("test not implemented")
+}
